@@ -1,4 +1,5 @@
 from tests.admin_files_api_helpers import (
+    FailIfDeleteCalledFileService,
     FailIfUploadCalledFileService,
     FakeEncryptionSessionManager,
     FakeLogService,
@@ -113,6 +114,29 @@ def test_admin_file_upload_rejects_oversized_body_before_service() -> None:
     assert response.json()["detail"] == "file is too large"
     assert manager.payload is None
 
+
+def test_admin_file_upload_validates_encryption_before_service() -> None:
+    manager = FakeEncryptionSessionManager()
+    app.dependency_overrides[get_current_admin_user] = override_admin_user
+    app.dependency_overrides[get_file_service] = lambda: FailIfUploadCalledFileService()
+    app.dependency_overrides[get_encryption_session_manager] = lambda: manager
+    app.dependency_overrides[get_log_service] = lambda: FakeLogService()
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            "/api/admin/files",
+            headers={"X-CSRF-Token": "csrf-token"},
+            cookies={"blog_admin_csrf": "csrf-token"},
+            data={"visibility": "public", "public_listed": "false"},
+            files={"file": ("cover.png", _png_bytes(), "image/png")},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "missing encryption session"
+
 def test_admin_file_delete_requires_csrf() -> None:
     manager = FakeEncryptionSessionManager()
     logs = FakeLogService()
@@ -142,6 +166,27 @@ def test_admin_file_delete_requires_csrf() -> None:
     assert logs.audit_items[0]["action"] == "file.delete"
     assert logs.audit_items[0]["entity_id"] == 1
     assert logs.audit_items[0]["after_json"]["status"] == "deleted"
+
+
+def test_admin_file_delete_validates_encryption_before_service() -> None:
+    manager = FakeEncryptionSessionManager()
+    app.dependency_overrides[get_current_admin_user] = override_admin_user
+    app.dependency_overrides[get_file_service] = lambda: FailIfDeleteCalledFileService()
+    app.dependency_overrides[get_encryption_session_manager] = lambda: manager
+    app.dependency_overrides[get_log_service] = lambda: FakeLogService()
+    client = TestClient(app)
+
+    try:
+        response = client.delete(
+            "/api/admin/files/1",
+            headers={"X-CSRF-Token": "csrf-token"},
+            cookies={"blog_admin_csrf": "csrf-token"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "missing encryption session"
 
 def test_admin_file_temporary_url_uses_encrypted_response() -> None:
     manager = FakeEncryptionSessionManager()

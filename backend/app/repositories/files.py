@@ -2,8 +2,10 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import commit_session
 from app.models.file import BlogFile, FileUsage
 
 
@@ -70,10 +72,7 @@ class FileRepository:
 
     async def get_file_by_sha256(self, sha256: str) -> BlogFile | None:
         result = await self.session.execute(
-            select(BlogFile).where(
-                BlogFile.sha256 == sha256,
-                BlogFile.deleted_at.is_(None),
-            ),
+            select(BlogFile).where(BlogFile.sha256 == sha256),
         )
         return result.scalar_one_or_none()
 
@@ -108,7 +107,7 @@ class FileRepository:
     async def delete_file_record(self, file_id: int) -> None:
         await self.session.execute(delete(BlogFile).where(BlogFile.id == file_id))
 
-    async def create_file(
+    async def create_file_if_absent(
         self,
         *,
         storage: str,
@@ -126,7 +125,7 @@ class FileRepository:
         uploader_id: int | None,
         visibility: str,
         public_listed: bool,
-    ) -> BlogFile:
+    ) -> tuple[BlogFile, bool]:
         file = BlogFile(
             storage=storage,
             bucket=bucket,
@@ -145,12 +144,30 @@ class FileRepository:
             public_listed=public_listed,
             status="active",
         )
-        self.session.add(file)
-        await self.session.flush()
-        return file
+        try:
+            async with self.session.begin_nested():
+                self.session.add(file)
+                await self.session.flush()
+        except IntegrityError:
+            existing = await self._get_file_by_sha256_for_update(sha256)
+            if existing is None:
+                raise
+            return existing, False
+        return file, True
 
     async def commit(self) -> None:
-        await self.session.commit()
+        await commit_session(self.session)
+
+    async def rollback(self) -> None:
+        await self.session.rollback()
 
     async def refresh(self, instance: object) -> None:
         await self.session.refresh(instance)
+
+    async def _get_file_by_sha256_for_update(self, sha256: str) -> BlogFile | None:
+        result = await self.session.execute(
+            select(BlogFile)
+            .where(BlogFile.sha256 == sha256)
+            .with_for_update(),
+        )
+        return result.scalar_one_or_none()

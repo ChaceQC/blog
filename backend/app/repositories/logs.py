@@ -5,6 +5,7 @@ from typing import Any
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import commit_session
 from app.models.log import AccessLog, AuditLog, LoginLog, SecurityEvent
 
 
@@ -198,7 +199,7 @@ class LogRepository:
         )
 
     async def commit(self) -> None:
-        await self.session.commit()
+        await commit_session(self.session)
 
     async def _delete_logs_before(
         self,

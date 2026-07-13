@@ -1,4 +1,5 @@
 from base64 import urlsafe_b64decode, urlsafe_b64encode
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from os import urandom
 from typing import Protocol
@@ -99,6 +100,17 @@ class EncryptionSessionError(Exception):
 
 class ActiveEncryptionSessionLimitExceeded(EncryptionSessionError):
     pass
+
+
+@dataclass(frozen=True)
+class PreparedResponseEncryption:
+    session_id: str
+    scope: EncryptionSessionScope
+    profile: EncryptionProfile
+    key_material: bytes
+    context_seed: bytes
+    response_salt_id: str
+    response_salt: bytes
 
 
 _LOGIN_CHALLENGE_EXPIRE_SECONDS = 180
@@ -252,41 +264,15 @@ class EncryptionSessionManager:
         payload: JsonObject,
         response_salt_id: str,
     ) -> EncryptedApiResponse:
-        session = await self._get_session(
+        prepared = await self.prepare_response(
             session_id=session_id,
             esid=esid,
             esid_salt_id=esid_salt_id,
-            expected_scope=scope,
-            expected_profile=profile,
-        )
-        response_salt = self._consume_salt(
-            lease_id=response_salt_id,
-            session_id=session.session_id,
             scope=scope,
-            purpose="response",
             profile=profile,
+            response_salt_id=response_salt_id,
         )
-        try:
-            envelope = encrypt_json_payload_with_key_material(
-                payload,
-                key_material=session.key_material,
-                context_seed=session.context_seed,
-                profile=profile,
-                salt=response_salt,
-                scope=scope,
-                session_id=session.session_id,
-                lease_id=response_salt_id,
-            )
-        except EncryptionError as exc:
-            raise EncryptionSessionError("failed to encrypt response") from exc
-
-        return EncryptedApiResponse(
-            session_id=session.session_id,
-            profile=envelope.profile,
-            salt_id=response_salt_id,
-            nonce=envelope.nonce,
-            ciphertext=envelope.ciphertext,
-        )
+        return self.encrypt_prepared_response(prepared=prepared, payload=payload)
 
     async def encrypt_response_for_validated_session(
         self,
@@ -297,12 +283,69 @@ class EncryptionSessionManager:
         payload: JsonObject,
         response_salt_id: str,
     ) -> EncryptedApiResponse:
+        prepared = await self.prepare_response_for_validated_session(
+            session_id=session_id,
+            scope=scope,
+            profile=profile,
+            response_salt_id=response_salt_id,
+        )
+        return self.encrypt_prepared_response(prepared=prepared, payload=payload)
+
+    async def prepare_response(
+        self,
+        *,
+        session_id: str,
+        esid: str | None,
+        esid_salt_id: str | None,
+        scope: EncryptionSessionScope,
+        profile: EncryptionProfile,
+        response_salt_id: str,
+    ) -> PreparedResponseEncryption:
+        session = await self._get_session(
+            session_id=session_id,
+            esid=esid,
+            esid_salt_id=esid_salt_id,
+            expected_scope=scope,
+            expected_profile=profile,
+        )
+        return self._prepare_response_for_session(
+            session=session,
+            scope=scope,
+            profile=profile,
+            response_salt_id=response_salt_id,
+        )
+
+    async def prepare_response_for_validated_session(
+        self,
+        *,
+        session_id: str,
+        scope: EncryptionSessionScope,
+        profile: EncryptionProfile,
+        response_salt_id: str,
+    ) -> PreparedResponseEncryption:
         session = await self._repository.get_active_session(
             session_id=session_id,
             now=_utc_now(),
         )
         if session is None or session.scope != scope:
             raise EncryptionSessionError("encryption session is invalid or expired")
+        if profile not in _profiles_for_scope(scope):
+            raise EncryptionSessionError("encryption profile is not allowed")
+        return self._prepare_response_for_session(
+            session=session,
+            scope=scope,
+            profile=profile,
+            response_salt_id=response_salt_id,
+        )
+
+    def _prepare_response_for_session(
+        self,
+        *,
+        session: EncryptionSession,
+        scope: EncryptionSessionScope,
+        profile: EncryptionProfile,
+        response_salt_id: str,
+    ) -> PreparedResponseEncryption:
         response_salt = self._consume_salt(
             lease_id=response_salt_id,
             session_id=session.session_id,
@@ -310,23 +353,39 @@ class EncryptionSessionManager:
             purpose="response",
             profile=profile,
         )
+        return PreparedResponseEncryption(
+            session_id=session.session_id,
+            scope=scope,
+            profile=profile,
+            key_material=session.key_material,
+            context_seed=session.context_seed,
+            response_salt_id=response_salt_id,
+            response_salt=response_salt,
+        )
+
+    def encrypt_prepared_response(
+        self,
+        *,
+        prepared: PreparedResponseEncryption,
+        payload: JsonObject,
+    ) -> EncryptedApiResponse:
         try:
             envelope = encrypt_json_payload_with_key_material(
                 payload,
-                key_material=session.key_material,
-                context_seed=session.context_seed,
-                profile=profile,
-                salt=response_salt,
-                scope=scope,
-                session_id=session.session_id,
-                lease_id=response_salt_id,
+                key_material=prepared.key_material,
+                context_seed=prepared.context_seed,
+                profile=prepared.profile,
+                salt=prepared.response_salt,
+                scope=prepared.scope,
+                session_id=prepared.session_id,
+                lease_id=prepared.response_salt_id,
             )
         except EncryptionError as exc:
             raise EncryptionSessionError("failed to encrypt response") from exc
         return EncryptedApiResponse(
-            session_id=session.session_id,
+            session_id=prepared.session_id,
             profile=envelope.profile,
-            salt_id=response_salt_id,
+            salt_id=prepared.response_salt_id,
             nonce=envelope.nonce,
             ciphertext=envelope.ciphertext,
         )

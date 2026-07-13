@@ -813,6 +813,13 @@ def test_refresh_rejects_body_refresh_token_without_cookie() -> None:
         expires_at=_parse_api_datetime(session_payload["expires_at"]),
         salt_leases=salt_leases,
     )
+    response_salt = _issue_salt(
+        salt_leases,
+        session_id=session_payload["session_id"],
+        scope="admin",
+        purpose="response",
+        profile=EncryptionProfile.SENSITIVE,
+    )
     auth_service = FakeRefreshAuthService()
 
     app.dependency_overrides[get_auth_service] = lambda: auth_service
@@ -825,6 +832,7 @@ def test_refresh_rejects_body_refresh_token_without_cookie() -> None:
             headers={
                 "X-Encryption-Session": session_payload["session_id"],
                 "X-Encryption-Esid-Salt": esid_salt.lease_id,
+                "X-Encryption-Response-Salt": response_salt.lease_id,
             },
             json={"refresh_token": refresh_token},
         )

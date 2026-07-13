@@ -13,6 +13,7 @@ from app.main import app
 from app.schemas.encryption import EncryptedApiRequest, EncryptedApiResponse
 from app.services.auth import AuthenticatedUser
 from app.services.settings import DEFAULT_SITE_PROFILE, SITE_PROFILE_KEY
+from tests.encryption_manager_helpers import PreparedResponseManagerMixin
 
 
 class FakeSettingService:
@@ -52,7 +53,7 @@ class FakeSettingService:
         return setting
 
 
-class FakeEncryptionSessionManager:
+class FakeEncryptionSessionManager(PreparedResponseManagerMixin):
     def __init__(self, decrypted_payload: dict[str, object] | None = None) -> None:
         self.decrypted_payload = decrypted_payload or {}
         self.payload: dict[str, object] | None = None
@@ -278,6 +279,7 @@ def test_update_admin_setting_rejects_oversized_value_json() -> None:
             headers={
                 "X-CSRF-Token": "csrf-token",
                 "X-Encryption-Session": "sensitive-session",
+                "X-Encryption-Response-Salt": "test-response-salt",
             },
             json={
                 "session_id": "sensitive-session",

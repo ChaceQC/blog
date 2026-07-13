@@ -33,7 +33,7 @@ def test_post_file_render_uses_article_image_endpoint(tmp_path) -> None:
         post_slug="public-post",
         file_id=1,
         expires_seconds=settings.file_temporary_url_expire_seconds,
-        secret_key=settings.secret_key,
+        secret_key=settings.file_token_signing_key,
     )
 
     try:
@@ -68,7 +68,7 @@ def test_post_file_thumbnail_uses_article_image_endpoint(tmp_path) -> None:
         post_slug="public-post",
         file_id=1,
         expires_seconds=settings.file_temporary_url_expire_seconds,
-        secret_key=settings.secret_key,
+        secret_key=settings.file_token_signing_key,
     )
 
     try:
@@ -97,7 +97,7 @@ def test_article_render_token_is_stable_inside_cache_window(monkeypatch) -> None
         post_slug="public-post",
         file_id=1,
         expires_seconds=settings.file_temporary_url_expire_seconds,
-        secret_key=settings.secret_key,
+        secret_key=settings.file_token_signing_key,
     )
 
     monkeypatch.setattr(
@@ -108,7 +108,7 @@ def test_article_render_token_is_stable_inside_cache_window(monkeypatch) -> None
         post_slug="public-post",
         file_id=1,
         expires_seconds=settings.file_temporary_url_expire_seconds,
-        secret_key=settings.secret_key,
+        secret_key=settings.file_token_signing_key,
     )
 
     monkeypatch.setattr(
@@ -119,7 +119,7 @@ def test_article_render_token_is_stable_inside_cache_window(monkeypatch) -> None
         post_slug="public-post",
         file_id=1,
         expires_seconds=settings.file_temporary_url_expire_seconds,
-        secret_key=settings.secret_key,
+        secret_key=settings.file_token_signing_key,
     )
 
     assert second == first

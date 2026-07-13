@@ -1,12 +1,21 @@
 import asyncio
+import hashlib
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from PIL import Image
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services.files import FileService, FileValidationError, UploadFileCommand
+from app.core.database import RequestTransaction
+from app.services.files import (
+    FileContentConflictError,
+    FileService,
+    FileValidationError,
+    UploadFileCommand,
+)
 
 
 class FakeCleanupRepository:
@@ -19,6 +28,7 @@ class FakeCleanupRepository:
         self.object_keys = object_keys or []
         self.deleted_ids: list[int] = []
         self.commit_count = 0
+        self.rollback_count = 0
 
     async def list_storage_object_keys(self) -> list[str]:
         return self.object_keys
@@ -42,29 +52,49 @@ class FakeCleanupRepository:
     async def get_file_by_sha256(self, sha256: str) -> object | None:
         return getattr(self, "existing_file", None)
 
-    async def create_file(self, **payload: object) -> object:
+    async def create_file_if_absent(
+        self,
+        **payload: object,
+    ) -> tuple[object, bool]:
+        concurrent_file = getattr(self, "concurrent_file", None)
+        if concurrent_file is not None:
+            return concurrent_file, False
         self.created_payload = payload
-        return SimpleNamespace(
-            id=99,
-            status="active",
-            created_at=datetime(2026, 6, 19, tzinfo=UTC),
-            updated_at=datetime(2026, 6, 19, tzinfo=UTC),
-            **payload,
+        return (
+            SimpleNamespace(
+                id=99,
+                status="active",
+                created_at=datetime(2026, 6, 19, tzinfo=UTC),
+                updated_at=datetime(2026, 6, 19, tzinfo=UTC),
+                **payload,
+            ),
+            True,
         )
+
+    async def rollback(self) -> None:
+        self.rollback_count += 1
 
     async def refresh(self, instance: object) -> None:
         return None
 
 
 class FakeStorage:
+    def __init__(self) -> None:
+        self.saved_object_keys: list[str] = []
+        self.deleted_object_keys: list[str] = []
+
     async def save(self, source_path, object_key: str) -> object:
         data = source_path.read_bytes()
+        self.saved_object_keys.append(object_key)
         return SimpleNamespace(
             object_key=object_key,
             public_url=None,
             size_bytes=len(data),
-            sha256="e" * 64,
+            sha256=hashlib.sha256(data).hexdigest(),
         )
+
+    async def delete(self, object_key: str) -> None:
+        self.deleted_object_keys.append(object_key)
 
 
 def test_cleanup_deleted_files_removes_unreferenced_local_files(tmp_path) -> None:
@@ -320,7 +350,7 @@ def test_upload_reuses_existing_file_only_when_metadata_matches() -> None:
     assert not hasattr(repository, "created_payload")
 
 
-def test_upload_creates_new_record_when_duplicate_visibility_differs() -> None:
+def test_upload_rejects_metadata_conflict_before_storage() -> None:
     repository = FakeCleanupRepository([])
     repository.existing_file = _uploaded_file_item(
         file_id=7,
@@ -331,27 +361,94 @@ def test_upload_creates_new_record_when_duplicate_visibility_differs() -> None:
         extension="pdf",
         alt_text=None,
     )
-    service = FileService(repository=repository, storage=FakeStorage())
+    storage = FakeStorage()
+    service = FileService(repository=repository, storage=storage)
 
-    result = asyncio.run(
-        service.upload_file(
-            UploadFileCommand(
-                original_name="same.pdf",
-                content_type="application/pdf",
-                data=b"%PDF-1.7\n",
-                visibility="public",
-                public_listed=True,
-                uploader_id=1,
-                alt_text=None,
-                max_size_bytes=1024,
+    with pytest.raises(FileContentConflictError):
+        asyncio.run(
+            service.upload_file(
+                UploadFileCommand(
+                    original_name="same.pdf",
+                    content_type="application/pdf",
+                    data=b"%PDF-1.7\n",
+                    visibility="public",
+                    public_listed=True,
+                    uploader_id=1,
+                    alt_text=None,
+                    max_size_bytes=1024,
+                ),
             ),
-        ),
+        )
+
+    assert storage.saved_object_keys == []
+    assert not hasattr(repository, "created_payload")
+
+
+def test_upload_losing_sha256_reservation_does_not_write_storage() -> None:
+    repository = FakeCleanupRepository([])
+    repository.concurrent_file = _uploaded_file_item(
+        file_id=8,
+        visibility="private",
+        public_listed=False,
+        original_name="other.pdf",
+        mime_type="application/pdf",
+        extension="pdf",
+        alt_text=None,
+    )
+    storage = FakeStorage()
+    service = FileService(repository=repository, storage=storage)
+
+    with pytest.raises(FileContentConflictError):
+        asyncio.run(
+            service.upload_file(
+                UploadFileCommand(
+                    original_name="same.pdf",
+                    content_type="application/pdf",
+                    data=b"%PDF-1.7\n",
+                    visibility="public",
+                    public_listed=True,
+                    uploader_id=1,
+                    alt_text=None,
+                    max_size_bytes=1024,
+                ),
+            ),
+        )
+
+    assert storage.saved_object_keys == []
+
+
+def test_upload_removes_stored_object_when_request_transaction_rolls_back() -> None:
+    repository = FakeCleanupRepository([])
+    storage = FakeStorage()
+    session = cast(AsyncSession, _TransactionSession())
+    transaction = RequestTransaction(session)
+    service = FileService(
+        repository=repository,
+        storage=storage,
+        transaction=transaction,
     )
 
-    assert result.id == 99
-    assert result.usage_count == 0
-    assert repository.created_payload["visibility"] == "public"
-    assert repository.created_payload["public_listed"] is True
+    async def run() -> None:
+        with pytest.raises(RuntimeError, match="audit failed"):
+            async with transaction.manage():
+                await service.upload_file(
+                    UploadFileCommand(
+                        original_name="same.pdf",
+                        content_type="application/pdf",
+                        data=b"%PDF-1.7\n",
+                        visibility="public",
+                        public_listed=True,
+                        uploader_id=1,
+                        alt_text=None,
+                        max_size_bytes=1024,
+                    ),
+                )
+                raise RuntimeError("audit failed")
+
+    asyncio.run(run())
+
+    assert len(storage.saved_object_keys) == 1
+    assert storage.deleted_object_keys == storage.saved_object_keys
 
 
 def _png_header(*, width: int, height: int) -> bytes:
@@ -408,3 +505,14 @@ def _uploaded_file_item(file_id: int, **overrides: object) -> object:
     }
     values.update(overrides)
     return SimpleNamespace(**values)
+
+
+class _TransactionSession:
+    def __init__(self) -> None:
+        self.info: dict[str, object] = {}
+
+    async def commit(self) -> None:
+        return None
+
+    async def rollback(self) -> None:
+        return None

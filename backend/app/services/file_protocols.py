@@ -37,7 +37,7 @@ class FileRepositoryProtocol(Protocol):
 
     async def delete_file_record(self, file_id: int) -> None: ...
 
-    async def create_file(
+    async def create_file_if_absent(
         self,
         *,
         storage: str,
@@ -55,8 +55,10 @@ class FileRepositoryProtocol(Protocol):
         uploader_id: int | None,
         visibility: str,
         public_listed: bool,
-    ) -> BlogFile: ...
+    ) -> tuple[BlogFile, bool]: ...
 
     async def commit(self) -> None: ...
+
+    async def rollback(self) -> None: ...
 
     async def refresh(self, instance: object) -> None: ...

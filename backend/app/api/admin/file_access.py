@@ -92,7 +92,7 @@ async def preview_file(
             file_id=file_id,
             token=token,
             expires=expires,
-            secret_key=settings.secret_key,
+            secret_key=settings.file_token_signing_key,
             upload_root=settings.upload_root,
         )
     except ManagedFileNotFoundError as exc:

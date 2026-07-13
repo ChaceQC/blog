@@ -18,6 +18,7 @@ from app.api.dependencies import (
     EncryptionSessionManagerDependency,
     LinkServiceDependency,
     LogServiceDependency,
+    RequestTransactionDependency,
 )
 from app.schemas.encryption import EncryptedApiRequest, EncryptedApiResponse
 from app.schemas.links import (
@@ -64,6 +65,7 @@ async def create_site_nav_item(
     _: AdminCsrfDependency,
     current_user: SiteNavWriterDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: LinkServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -103,10 +105,12 @@ async def create_site_nav_item(
         entity_id=item.id,
         after_json=site_item_audit_payload(item),
     )
-    return await links_response(
-        AdminSiteNavItem.model_validate(item),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await links_response(
+            AdminSiteNavItem.model_validate(item),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -117,6 +121,7 @@ async def update_site_nav_item(
     _: AdminCsrfDependency,
     current_user: SiteNavWriterDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: LinkServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -152,10 +157,12 @@ async def update_site_nav_item(
             "changed_fields": sorted(item_payload.model_fields_set),
         },
     )
-    return await links_response(
-        AdminSiteNavItem.model_validate(item),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await links_response(
+            AdminSiteNavItem.model_validate(item),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -163,8 +170,10 @@ async def update_site_nav_item(
 async def delete_site_nav_item(
     item_id: int,
     _: AdminCsrfDependency,
+    __: AdminContentEncryptionDependency,
     current_user: SiteNavWriterDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: LinkServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -183,10 +192,12 @@ async def delete_site_nav_item(
         entity_id=item.id,
         after_json={**site_item_audit_payload(item), "deleted": True},
     )
-    return await links_response(
-        AdminSiteNavItem.model_validate(item),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await links_response(
+            AdminSiteNavItem.model_validate(item),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 

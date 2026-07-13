@@ -17,6 +17,7 @@ from app.api.dependencies import (
     CommentServiceDependency,
     EncryptionSessionManagerDependency,
     LogServiceDependency,
+    RequestTransactionDependency,
 )
 from app.schemas.comments import (
     AdminCommentItem,
@@ -70,6 +71,7 @@ async def review_admin_comment(
     _: AdminCsrfDependency,
     current_user: CommentReviewerDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     comments: CommentServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -109,10 +111,12 @@ async def review_admin_comment(
         comment=comment,
         reason_class=review_payload.reason_class,
     )
-    return await content_response(
-        comment,
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await content_response(
+            comment,
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -123,6 +127,7 @@ async def delete_admin_comment(
     __: AdminContentEncryptionDependency,
     current_user: CommentReviewerDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     comments: CommentServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -153,10 +158,12 @@ async def delete_admin_comment(
         comment=comment,
         reason_class="admin_deleted",
     )
-    return await content_response(
-        comment,
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await content_response(
+            comment,
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 

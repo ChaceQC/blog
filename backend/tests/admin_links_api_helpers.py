@@ -28,6 +28,7 @@ from app.services.links import (
     UpdateFriendLinkCommand,
     UpdateSiteNavItemCommand,
 )
+from tests.encryption_manager_helpers import PreparedResponseManagerMixin
 
 
 class FakeLinkService:
@@ -248,6 +249,14 @@ class FakeLinkService:
         )
 
 
+class FailIfDeleteCalledLinkService(FakeLinkService):
+    async def delete_friend_link(self, link_id: int) -> object:
+        raise AssertionError("friend link delete service should not be called")
+
+    async def delete_site_nav_item(self, item_id: int) -> object:
+        raise AssertionError("site nav delete service should not be called")
+
+
 class FakeLinkGroupService:
     async def list_friend_link_groups(
         self,
@@ -356,7 +365,7 @@ class FakeLinkGroupService:
         )
 
 
-class FakeEncryptionSessionManager:
+class FakeEncryptionSessionManager(PreparedResponseManagerMixin):
     def __init__(self, decrypted_payload: dict[str, object] | None = None) -> None:
         self.decrypted_payload = decrypted_payload or {}
         self.payload: dict[str, object] | None = None
@@ -458,6 +467,7 @@ __all__ = (
     "EncryptedApiRequest",
     "EncryptedApiResponse",
     "EncryptionProfile",
+    "FailIfDeleteCalledLinkService",
     "FakeEncryptionSessionManager",
     "FakeLinkGroupService",
     "FakeLinkService",

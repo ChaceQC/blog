@@ -21,6 +21,7 @@ from app.api.admin.links_common import (
 from app.api.dependencies import (
     EncryptionSessionManagerDependency,
     LogServiceDependency,
+    RequestTransactionDependency,
 )
 from app.schemas.encryption import EncryptedApiRequest, EncryptedApiResponse
 from app.schemas.links import (
@@ -74,6 +75,7 @@ async def create_friend_link_group(
     _: AdminCsrfDependency,
     current_user: FriendLinkReviewerDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: LinkGroupServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -107,10 +109,12 @@ async def create_friend_link_group(
         entity_id=group.id,
         after_json=group_audit_payload(group),
     )
-    return await links_response(
-        AdminFriendLinkGroupItem.model_validate(group),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await links_response(
+            AdminFriendLinkGroupItem.model_validate(group),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -121,6 +125,7 @@ async def update_friend_link_group(
     _: AdminCsrfDependency,
     current_user: FriendLinkReviewerDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: LinkGroupServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -156,10 +161,12 @@ async def update_friend_link_group(
             "changed_fields": sorted(group_payload.model_fields_set),
         },
     )
-    return await links_response(
-        AdminFriendLinkGroupItem.model_validate(group),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await links_response(
+            AdminFriendLinkGroupItem.model_validate(group),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -189,6 +196,7 @@ async def create_site_nav_group(
     _: AdminCsrfDependency,
     current_user: SiteNavWriterDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: LinkGroupServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -226,10 +234,12 @@ async def create_site_nav_group(
         entity_id=group.id,
         after_json=group_audit_payload(group),
     )
-    return await links_response(
-        AdminSiteNavGroupItem.model_validate(group),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await links_response(
+            AdminSiteNavGroupItem.model_validate(group),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -240,6 +250,7 @@ async def update_site_nav_group(
     _: AdminCsrfDependency,
     current_user: SiteNavWriterDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: LinkGroupServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -277,10 +288,12 @@ async def update_site_nav_group(
             "changed_fields": sorted(group_payload.model_fields_set),
         },
     )
-    return await links_response(
-        AdminSiteNavGroupItem.model_validate(group),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await links_response(
+            AdminSiteNavGroupItem.model_validate(group),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 

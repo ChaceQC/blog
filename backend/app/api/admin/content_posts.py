@@ -19,6 +19,7 @@ from app.api.dependencies import (
     ContentServiceDependency,
     EncryptionSessionManagerDependency,
     LogServiceDependency,
+    RequestTransactionDependency,
     SettingsDependency,
 )
 from app.schemas.content import (
@@ -69,6 +70,7 @@ async def create_post(
     payload: EncryptedApiRequest,
     current_user: PostWriterDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     _: AdminCsrfDependency,
     service: ContentServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
@@ -113,10 +115,12 @@ async def create_post(
         entity_id=post.id,
         after_json=post_audit_payload(post),
     )
-    return await content_response(
-        AdminPostItem.model_validate(service.admin_post_response(post)),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await content_response(
+            AdminPostItem.model_validate(service.admin_post_response(post)),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -141,7 +145,7 @@ async def preview_post(
         content_html=content_html,
         post_slug=preview_payload.slug,
         expires_seconds=settings.file_temporary_url_expire_seconds,
-        secret_key=settings.secret_key,
+        secret_key=settings.file_token_signing_key,
     )
     return await content_response(
         PostPreviewResponse(content_html=content_html),
@@ -178,6 +182,7 @@ async def update_post(
     _: AdminCsrfDependency,
     current_user: PostWriterDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: ContentServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -212,10 +217,12 @@ async def update_post(
             "changed_fields": sorted(post_payload.model_fields_set),
         },
     )
-    return await content_response(
-        AdminPostItem.model_validate(service.admin_post_response(post)),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await content_response(
+            AdminPostItem.model_validate(service.admin_post_response(post)),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -223,8 +230,10 @@ async def update_post(
 async def publish_post(
     post_id: int,
     _: AdminCsrfDependency,
+    __: AdminContentEncryptionDependency,
     current_user: PostPublisherDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: ContentServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -245,10 +254,12 @@ async def publish_post(
         entity_id=post.id,
         after_json=post_audit_payload(post),
     )
-    return await content_response(
-        AdminPostItem.model_validate(service.admin_post_response(post)),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await content_response(
+            AdminPostItem.model_validate(service.admin_post_response(post)),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -256,8 +267,10 @@ async def publish_post(
 async def delete_post(
     post_id: int,
     _: AdminCsrfDependency,
+    __: AdminContentEncryptionDependency,
     current_user: PostWriterDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: ContentServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -276,10 +289,12 @@ async def delete_post(
         entity_id=post.id,
         after_json={**post_audit_payload(post), "deleted": True},
     )
-    return await content_response(
-        AdminPostItem.model_validate(service.admin_post_response(post)),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await content_response(
+            AdminPostItem.model_validate(service.admin_post_response(post)),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 

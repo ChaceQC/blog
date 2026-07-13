@@ -8,6 +8,7 @@ from app.core.auth import (
     create_access_token,
     decode_access_token,
     generate_refresh_token,
+    generate_refresh_token_family_id,
     hash_refresh_token,
     utc_now,
     verify_password,
@@ -41,23 +42,33 @@ class AuthRepositoryProtocol(Protocol):
         *,
         user_id: int,
         token_hash: str,
+        family_id: str,
+        parent_token_id: int | None,
         expires_at: datetime,
         note: str | None,
     ) -> RefreshToken: ...
 
-    async def get_active_refresh_token(
+    async def get_refresh_token_for_update(
         self,
         *,
         token_hash: str,
-        now: datetime,
     ) -> RefreshToken | None: ...
 
     async def revoke_refresh_token(
         self,
         *,
-        token_hash: str,
+        token_id: int,
         revoked_at: datetime,
+        reason: str,
     ) -> bool: ...
+
+    async def revoke_refresh_token_family(
+        self,
+        *,
+        family_id: str,
+        revoked_at: datetime,
+        reason: str,
+    ) -> int: ...
 
     async def touch_last_login(self, *, user_id: int, logged_in_at: datetime) -> None:
         ...
@@ -156,34 +167,59 @@ class AuthService:
     async def refresh(self, *, refresh_token: str) -> TokenPair:
         now = utc_now()
         token_hash = hash_refresh_token(refresh_token)
-        stored_token = await self.repository.get_active_refresh_token(
+        stored_token = await self.repository.get_refresh_token_for_update(
             token_hash=token_hash,
-            now=now,
         )
         if stored_token is None:
+            raise AuthenticationError("invalid refresh token")
+        if stored_token.revoked_at is not None:
+            if stored_token.revocation_reason == "rotated":
+                await self.repository.revoke_refresh_token_family(
+                    family_id=stored_token.family_id,
+                    revoked_at=now,
+                    reason="reuse_detected",
+                )
+                await self.repository.commit()
+            raise AuthenticationError("invalid refresh token")
+        if stored_token.expires_at <= now:
             raise AuthenticationError("invalid refresh token")
 
         user = await self.repository.get_user_by_id(stored_token.user_id)
         if user is None or not self.policy.can_login(user):
-            await self.repository.revoke_refresh_token(
-                token_hash=token_hash,
+            await self.repository.revoke_refresh_token_family(
+                family_id=stored_token.family_id,
                 revoked_at=now,
+                reason="inactive_user",
             )
             await self.repository.commit()
             raise AuthenticationError("invalid refresh token")
 
-        await self.repository.revoke_refresh_token(
-            token_hash=token_hash,
+        rotated = await self.repository.revoke_refresh_token(
+            token_id=stored_token.id,
             revoked_at=now,
+            reason="rotated",
         )
-        tokens = await self._issue_tokens(user=user, now=now)
+        if not rotated:
+            raise AuthenticationError("invalid refresh token")
+        tokens = await self._issue_tokens(
+            user=user,
+            now=now,
+            family_id=stored_token.family_id,
+            parent_token_id=stored_token.id,
+        )
         await self.repository.commit()
         return tokens
 
     async def logout(self, *, refresh_token: str) -> None:
-        await self.repository.revoke_refresh_token(
+        stored_token = await self.repository.get_refresh_token_for_update(
             token_hash=hash_refresh_token(refresh_token),
+        )
+        if stored_token is None:
+            return
+        await self.repository.revoke_refresh_token_family(
+            family_id=stored_token.family_id,
             revoked_at=utc_now(),
+            reason="logout",
         )
         await self.repository.commit()
 
@@ -193,7 +229,12 @@ class AuthService:
         access_token: str,
     ) -> AuthenticatedUser:
         try:
-            payload = decode_access_token(access_token, self.settings.secret_key)
+            payload = decode_access_token(
+                access_token,
+                signing_key=self.settings.jwt_signing_key,
+                issuer=self.settings.jwt_issuer,
+                audience=self.settings.jwt_audience,
+            )
             user_id = _user_id_from_access_token_payload(payload)
         except (ValueError, jwt.InvalidTokenError) as exc:
             raise AuthenticationError("invalid access token") from exc
@@ -204,7 +245,14 @@ class AuthService:
 
         return await self._authenticated_user(user)
 
-    async def _issue_tokens(self, *, user: User, now: datetime) -> TokenPair:
+    async def _issue_tokens(
+        self,
+        *,
+        user: User,
+        now: datetime,
+        family_id: str | None = None,
+        parent_token_id: int | None = None,
+    ) -> TokenPair:
         authenticated_user = await self._authenticated_user(user)
         expires_delta = timedelta(minutes=self.settings.access_token_expire_minutes)
         refresh_token = generate_refresh_token()
@@ -215,6 +263,8 @@ class AuthService:
         await self.repository.create_refresh_token(
             user_id=user.id,
             token_hash=hash_refresh_token(refresh_token),
+            family_id=family_id or generate_refresh_token_family_id(),
+            parent_token_id=parent_token_id,
             expires_at=refresh_expires_at,
             note="admin-session",
         )
@@ -224,7 +274,9 @@ class AuthService:
                 user_id=user.id,
                 roles=authenticated_user.roles,
                 permissions=authenticated_user.permissions,
-                secret_key=self.settings.secret_key,
+                signing_key=self.settings.jwt_signing_key,
+                issuer=self.settings.jwt_issuer,
+                audience=self.settings.jwt_audience,
                 expires_delta=expires_delta,
                 now=now,
             ),

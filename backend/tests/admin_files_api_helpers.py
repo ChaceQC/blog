@@ -26,6 +26,7 @@ from app.services.files import (
     create_admin_file_preview_token,
     create_article_render_token,
 )
+from tests.encryption_manager_helpers import PreparedResponseManagerMixin
 
 
 def _assert_signed_cache_headers(response) -> None:
@@ -150,6 +151,11 @@ class FakeFileService:
 class FailIfUploadCalledFileService(FakeFileService):
     async def upload_file(self, command: UploadFileCommand) -> object:
         raise AssertionError("upload service should not be called")
+
+
+class FailIfDeleteCalledFileService(FakeFileService):
+    async def delete_file(self, file_id: int) -> object:
+        raise AssertionError("delete service should not be called")
 
 
 class FakeDownloadFileService:
@@ -320,7 +326,7 @@ class FakeLogService:
         self.audit_items.append(dict(kwargs))
 
 
-class FakeEncryptionSessionManager:
+class FakeEncryptionSessionManager(PreparedResponseManagerMixin):
     def __init__(self, session_id: str = "content-session") -> None:
         self.session_id = session_id
         self.expected_scope = "public" if session_id == "public-session" else "admin"
@@ -403,6 +409,7 @@ __all__ = (
     "EncryptionProfile",
     "FILE_ACCESS_TOKEN_MAX_LENGTH",
     "FailIfDownloadCalledFileService",
+    "FailIfDeleteCalledFileService",
     "FailIfUploadCalledFileService",
     "FakeDeniedAdminDownloadFileService",
     "FakeDeniedDownloadFileService",

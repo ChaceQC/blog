@@ -3,12 +3,14 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from app.core.auth import utc_now
+from app.core.database import RequestTransaction
 from app.core.storage import StorageProvider
 from app.services import file_downloads
 from app.services.file_access import TemporaryFileAccess
 from app.services.file_downloads import FileDownload
 from app.services.file_errors import (
     FileAccessDeniedError,
+    FileContentConflictError,
     FileTooLargeError,
     FileValidationError,
     InvalidFileAccessTokenError,
@@ -57,6 +59,7 @@ __all__ = (
     "ArticleRenderToken",
     "DeletedFileCleanupResult",
     "FileAccessDeniedError",
+    "FileContentConflictError",
     "FileDownload",
     "FileService",
     "FileTooLargeError",
@@ -84,10 +87,12 @@ class FileService:
         repository: FileRepositoryProtocol,
         storage: StorageProvider,
         telemetry: object | None = None,
+        transaction: RequestTransaction | None = None,
     ) -> None:
         self.repository = repository
         self.storage = storage
         self._telemetry = telemetry
+        self._transaction = transaction
 
     async def list_files(self, *, limit: int, offset: int) -> list[AdminFileRead]:
         files = await self.repository.list_files(limit=limit, offset=offset)
@@ -129,14 +134,14 @@ class FileService:
         )
         sha256 = hashlib.sha256(command.data).hexdigest()
         existing_file = await self.repository.get_file_by_sha256(sha256)
-        if existing_file is not None and can_reuse_existing_upload(
-            existing_file,
-            command=command,
-            original_name=original_name,
-            expected_mime=expected_mime,
-            extension=extension,
-        ):
-            return admin_file_read(existing_file, usage_count=0)
+        if existing_file is not None:
+            return self._existing_upload_result(
+                existing_file,
+                command=command,
+                original_name=original_name,
+                expected_mime=expected_mime,
+                extension=extension,
+            )
 
         object_key = build_object_key(
             visibility=command.visibility,
@@ -145,22 +150,16 @@ class FileService:
         )
         width, height = read_image_size(command.data, expected_mime)
         validate_image_dimensions(width=width, height=height)
-        temp_path = write_temp_file(command.data)
-        try:
-            stored_object = await self.storage.save(temp_path, object_key)
-        finally:
-            temp_path.unlink(missing_ok=True)
-
-        file = await self.repository.create_file(
+        file, created = await self.repository.create_file_if_absent(
             storage="local",
             bucket=None,
-            object_key=stored_object.object_key,
-            public_url=stored_object.public_url,
+            object_key=object_key,
+            public_url=None,
             original_name=original_name,
             mime_type=expected_mime,
             extension=extension.removeprefix("."),
-            size_bytes=stored_object.size_bytes,
-            sha256=stored_object.sha256,
+            size_bytes=len(command.data),
+            sha256=sha256,
             width=width,
             height=height,
             alt_text=command.alt_text,
@@ -170,9 +169,66 @@ class FileService:
                 command.public_listed and command.visibility == "public"
             ),
         )
-        await self.repository.commit()
+        if not created:
+            return self._existing_upload_result(
+                file,
+                command=command,
+                original_name=original_name,
+                expected_mime=expected_mime,
+                extension=extension,
+            )
+
+        temp_path: Path | None = None
+        stored_object = None
+        rollback_cleanup_registered = False
+        try:
+            temp_path = write_temp_file(command.data)
+            stored_object = await self.storage.save(temp_path, object_key)
+            if (
+                stored_object.sha256 != sha256
+                or stored_object.size_bytes != len(command.data)
+            ):
+                raise FileValidationError("stored file integrity mismatch")
+            file.public_url = stored_object.public_url
+            rollback_cleanup_registered = bool(
+                self._transaction
+                and self._transaction.add_after_rollback(
+                    lambda: self.storage.delete(stored_object.object_key),
+                )
+            )
+            await self.repository.commit()
+        except BaseException:
+            await self.repository.rollback()
+            if stored_object is not None and not rollback_cleanup_registered:
+                await self.storage.delete(stored_object.object_key)
+            raise
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
+
         await self.repository.refresh(file)
         return admin_file_read(file, usage_count=0)
+
+    @staticmethod
+    def _existing_upload_result(
+        file: object,
+        *,
+        command: UploadFileCommand,
+        original_name: str,
+        expected_mime: str,
+        extension: str,
+    ) -> AdminFileRead:
+        if can_reuse_existing_upload(
+            file,
+            command=command,
+            original_name=original_name,
+            expected_mime=expected_mime,
+            extension=extension,
+        ):
+            return admin_file_read(file, usage_count=0)
+        raise FileContentConflictError(
+            "file content already exists with different metadata",
+        )
 
     async def cleanup_deleted_files(
         self,

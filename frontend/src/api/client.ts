@@ -2,6 +2,7 @@ import { API_BASE_URL } from './config.ts'
 import {
   createEncryptionRequestHeaders,
   decryptEncryptedResponse,
+  discardResponseSalt,
   encryptRequestPayload,
   getEncryptionSession,
 } from './encryption.ts'
@@ -266,36 +267,76 @@ async function requestJson<T>(
   },
 ): Promise<T> {
   const { encryption, retryInit, skipAuthRefresh, ...fetchInit } = init
-  let response = await fetch(`${API_BASE_URL}${path}`, {
-    credentials: 'include',
-    ...fetchInit,
-  })
+  let responseSaltId = encryption
+    ? encryptionResponseSaltId(fetchInit.headers)
+    : null
+  const discardExpectedResponseSalt = () => {
+    if (encryption) {
+      discardResponseSalt(encryption.session, responseSaltId)
+    }
+  }
+
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      credentials: 'include',
+      ...fetchInit,
+    })
+  } catch (error) {
+    discardExpectedResponseSalt()
+    throw error
+  }
 
   if (response.status === 401 && !skipAuthRefresh && authRefreshHandler) {
+    discardExpectedResponseSalt()
     const refreshed = await authRefreshHandler()
     if (refreshed) {
       if (retryInit) {
         Object.assign(fetchInit, await retryInit())
       }
-      response = await fetch(`${API_BASE_URL}${path}`, {
-        credentials: 'include',
-        ...fetchInit,
-      })
+      responseSaltId = encryption
+        ? encryptionResponseSaltId(fetchInit.headers)
+        : null
+      try {
+        response = await fetch(`${API_BASE_URL}${path}`, {
+          credentials: 'include',
+          ...fetchInit,
+        })
+      } catch (error) {
+        discardExpectedResponseSalt()
+        throw error
+      }
     }
   }
 
   if (!response.ok) {
+    discardExpectedResponseSalt()
     throw new ApiError(await readErrorMessage(response), response.status)
   }
 
-  const payload = (await response.json()) as T | EncryptedApiResponse
-  if (encryption) {
-    if (!isEncryptedApiResponse(payload)) {
-      throw new Error('接口未返回加密响应')
+  try {
+    const payload = (await response.json()) as T | EncryptedApiResponse
+    if (encryption) {
+      if (!isEncryptedApiResponse(payload)) {
+        throw new Error('接口未返回加密响应')
+      }
+      if (!responseSaltId || payload.salt_id !== responseSaltId) {
+        throw new Error('接口响应 salt 不匹配')
+      }
+      return await decryptEncryptedResponse<T>(
+        payload,
+        encryption.profile,
+        encryption.session,
+      )
     }
-    return decryptEncryptedResponse<T>(payload, encryption.profile, encryption.session)
+    return payload as T
+  } finally {
+    discardExpectedResponseSalt()
   }
-  return payload as T
+}
+
+function encryptionResponseSaltId(headers: HeadersInit | undefined): string | null {
+  return new Headers(headers).get('X-Encryption-Response-Salt')
 }
 
 async function readErrorMessage(response: Response): Promise<string> {

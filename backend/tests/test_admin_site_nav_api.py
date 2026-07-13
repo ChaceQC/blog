@@ -1,4 +1,5 @@
 from tests.admin_links_api_helpers import (
+    FailIfDeleteCalledLinkService,
     FakeEncryptionSessionManager,
     FakeLinkService,
     FakeLogService,
@@ -165,6 +166,30 @@ def test_delete_admin_site_item_requires_csrf_and_records_audit() -> None:
     assert logs.audit_items[0]["entity_id"] == 1
     assert logs.audit_items[0]["after_json"]["deleted"] is True
 
+
+def test_delete_admin_site_item_validates_encryption_before_service() -> None:
+    client = TestClient(app)
+    client.cookies.set("blog_admin_csrf", "csrf-token")
+    app.dependency_overrides[get_current_admin_user] = override_admin_user
+    app.dependency_overrides[get_link_service] = lambda: (
+        FailIfDeleteCalledLinkService()
+    )
+    app.dependency_overrides[get_encryption_session_manager] = lambda: (
+        FakeEncryptionSessionManager()
+    )
+    app.dependency_overrides[get_log_service] = lambda: FakeLogService()
+
+    try:
+        response = client.delete(
+            "/api/admin/site-items/1",
+            headers={"X-CSRF-Token": "csrf-token"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "missing encryption session"
+
 def test_create_admin_site_item_rejects_invalid_tags() -> None:
     client = TestClient(app)
     client.cookies.set("blog_admin_csrf", "csrf-token")
@@ -189,6 +214,7 @@ def test_create_admin_site_item_rejects_invalid_tags() -> None:
             headers={
                 "X-CSRF-Token": "csrf-token",
                 "X-Encryption-Session": "content-session",
+                "X-Encryption-Response-Salt": "test-response-salt",
             },
             json={
                 "session_id": "content-session",

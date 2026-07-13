@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.api.dependencies import get_avatar_cache_service
 from app.core.config import Settings, get_settings
+from app.core.security_keys import derive_security_key
 from app.main import create_app
 from app.services import avatar_cache as avatar_cache_module
 from app.services.avatar_cache import AvatarCacheService, public_avatar_cache_url
@@ -59,7 +60,7 @@ def test_avatar_cache_reuses_fresh_file(tmp_path, monkeypatch) -> None:
     settings = _settings(tmp_path)
     token = create_avatar_cache_token(
         "https://example.com/avatar.png",
-        secret_key=settings.secret_key,
+        secret_key=settings.avatar_cache_signing_key,
     )
     fetch_calls: list[str] = []
 
@@ -82,7 +83,7 @@ def test_avatar_cache_refreshes_expired_file(tmp_path, monkeypatch) -> None:
     settings = _settings(tmp_path)
     token = create_avatar_cache_token(
         "https://example.com/avatar.png",
-        secret_key=settings.secret_key,
+        secret_key=settings.avatar_cache_signing_key,
     )
     contents = [b"old", b"new"]
 
@@ -110,7 +111,7 @@ def test_avatar_cache_retries_transient_fetch_failures(tmp_path, monkeypatch) ->
     settings = _settings(tmp_path)
     token = create_avatar_cache_token(
         "https://example.com/avatar.png",
-        secret_key=settings.secret_key,
+        secret_key=settings.avatar_cache_signing_key,
     )
     attempts = 0
 
@@ -135,7 +136,7 @@ def test_avatar_cache_api_returns_default_avatar_when_source_fails(tmp_path) -> 
     settings = _app_settings(tmp_path)
     token = create_avatar_cache_token(
         "https://example.com/avatar.png",
-        secret_key=settings.secret_key,
+        secret_key=settings.avatar_cache_signing_key,
     )
 
     class FailingAvatarCacheService:
@@ -178,10 +179,15 @@ def test_avatar_cache_rejects_private_targets(monkeypatch) -> None:
 
 
 def _settings(tmp_path):
+    secret_key = "dev-only-change-me"
     return SimpleNamespace(
         environment="development",
         public_base_url="https://example.com",
-        secret_key="dev-only-change-me",
+        secret_key=secret_key,
+        avatar_cache_signing_key=derive_security_key(
+            secret_key,
+            "avatar-cache-token",
+        ),
         upload_root=tmp_path,
         avatar_cache_ttl_seconds=3600,
         avatar_cache_max_size_bytes=1024 * 1024,

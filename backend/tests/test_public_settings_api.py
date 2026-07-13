@@ -90,7 +90,10 @@ def test_public_site_profile_filters_unsafe_social_href() -> None:
     assert avatar_url.startswith("http://testserver/api/public/avatar-cache/")
     token = avatar_url.rsplit("/", 1)[1]
     assert (
-        verify_avatar_cache_token(token, secret_key=get_settings().secret_key)
+        verify_avatar_cache_token(
+            token,
+            secret_key=get_settings().avatar_cache_signing_key,
+        )
         == "https://github.com/ChaceQC.png"
     )
     assert manager.payload["social_links"] == [{"label": "RSS", "url": "/rss.xml"}]

@@ -24,6 +24,7 @@ from app.api.encrypted_response import (
     encryption_esid_salt_id_from_request,
     encryption_sid_from_request,
     mark_encryption_session_validated,
+    prepare_encrypted_response,
     require_encryption_session,
     validate_encryption_session,
 )
@@ -73,6 +74,11 @@ async def login(
         request,
         session_id=session_id,
         scope="admin",
+        profile=EncryptionProfile.SENSITIVE,
+    )
+    await prepare_encrypted_response(
+        request,
+        manager=encryption_manager,
         profile=EncryptionProfile.SENSITIVE,
     )
 

@@ -18,6 +18,7 @@ from app.api.dependencies import (
     EncryptionSessionManagerDependency,
     LinkServiceDependency,
     LogServiceDependency,
+    RequestTransactionDependency,
 )
 from app.api.telemetry import record_friend_link_reviewed_telemetry
 from app.schemas.encryption import EncryptedApiRequest, EncryptedApiResponse
@@ -66,6 +67,7 @@ async def create_friend_link(
     _: AdminCsrfDependency,
     current_user: FriendLinkReviewerDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: LinkServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -104,10 +106,12 @@ async def create_friend_link(
         entity_id=link.id,
         after_json=friend_link_audit_payload(link),
     )
-    return await links_response(
-        AdminFriendLinkItem.model_validate(link),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await links_response(
+            AdminFriendLinkItem.model_validate(link),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -118,6 +122,7 @@ async def update_friend_link(
     _: AdminCsrfDependency,
     current_user: FriendLinkReviewerDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: LinkServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -153,10 +158,12 @@ async def update_friend_link(
             "changed_fields": sorted(link_payload.model_fields_set),
         },
     )
-    return await links_response(
-        AdminFriendLinkItem.model_validate(link),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await links_response(
+            AdminFriendLinkItem.model_validate(link),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -167,6 +174,7 @@ async def review_friend_link(
     _: AdminCsrfDependency,
     current_user: FriendLinkReviewerDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: LinkServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -204,16 +212,20 @@ async def review_friend_link(
     )
     telemetry = getattr(request.app.state, "telemetry_service", None)
     if telemetry is not None:
-        record_friend_link_reviewed_telemetry(
-            telemetry,
-            entity_id=link.id,
-            actor_id=current_user.id,
-            review_status=review_payload.status,
+        _transaction.add_after_commit(
+            lambda: record_friend_link_reviewed_telemetry(
+                telemetry,
+                entity_id=link.id,
+                actor_id=current_user.id,
+                review_status=review_payload.status,
+            ),
         )
-    return await links_response(
-        AdminFriendLinkItem.model_validate(link),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await links_response(
+            AdminFriendLinkItem.model_validate(link),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -221,8 +233,10 @@ async def review_friend_link(
 async def delete_friend_link(
     link_id: int,
     _: AdminCsrfDependency,
+    __: AdminContentEncryptionDependency,
     current_user: FriendLinkReviewerDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: LinkServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -241,10 +255,12 @@ async def delete_friend_link(
         entity_id=link.id,
         after_json={**friend_link_audit_payload(link), "deleted": True},
     )
-    return await links_response(
-        AdminFriendLinkItem.model_validate(link),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await links_response(
+            AdminFriendLinkItem.model_validate(link),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 

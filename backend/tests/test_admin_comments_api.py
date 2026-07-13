@@ -10,10 +10,11 @@ from app.core.encryption import EncryptionProfile
 from app.schemas.comments import AdminCommentItem
 from app.schemas.encryption import EncryptedApiRequest, EncryptedApiResponse
 from app.services.auth import AuthenticatedUser
+from tests.encryption_manager_helpers import PreparedResponseManagerMixin
 from tests.public_content_api_helpers import TestClient, app
 
 
-class FakeAdminEncryptionSessionManager:
+class FakeAdminEncryptionSessionManager(PreparedResponseManagerMixin):
     def __init__(self, decrypted_payload: dict[str, object] | None = None) -> None:
         self.decrypted_payload = decrypted_payload or {}
         self.payload: dict[str, object] | None = None

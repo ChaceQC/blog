@@ -45,7 +45,10 @@ def test_public_friend_links_return_encrypted_list() -> None:
     assert avatar_url.startswith("http://testserver/api/public/avatar-cache/")
     token = avatar_url.rsplit("/", 1)[1]
     assert (
-        verify_avatar_cache_token(token, secret_key=get_settings().secret_key)
+        verify_avatar_cache_token(
+            token,
+            secret_key=get_settings().avatar_cache_signing_key,
+        )
         == "https://example.com/friend-avatar.png"
     )
     assert logs.items[0]["access_type"] == "public_friend_links_list"
@@ -112,7 +115,10 @@ def test_public_friend_link_application_rejects_duplicate_url() -> None:
     try:
         response = client.post(
             "/api/public/friend-links/applications",
-            headers={"X-Encryption-Session": "public-session"},
+            headers={
+                "X-Encryption-Session": "public-session",
+                "X-Encryption-Response-Salt": "test-response-salt",
+            },
             json={
                 "session_id": "public-session",
                 "profile": "content-v1",
@@ -145,7 +151,10 @@ def test_public_friend_link_application_rejects_pending_overflow() -> None:
     try:
         response = client.post(
             "/api/public/friend-links/applications",
-            headers={"X-Encryption-Session": "public-session"},
+            headers={
+                "X-Encryption-Session": "public-session",
+                "X-Encryption-Response-Salt": "test-response-salt",
+            },
             json={
                 "session_id": "public-session",
                 "profile": "content-v1",

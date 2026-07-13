@@ -3,6 +3,7 @@ from typing import Any
 from fastapi import Request
 
 from app.api.telemetry import record_admin_audit_telemetry
+from app.core.database import RequestTransaction
 from app.core.request import client_ip
 from app.services.auth import AuthenticatedUser
 from app.services.logs import LogService, sanitize_audit_log_payload
@@ -31,8 +32,10 @@ async def record_admin_audit(
         before_json=sanitized_before,
         after_json=sanitized_after,
     )
-    telemetry = getattr(request.app.state, "telemetry_service", None)
-    if telemetry is not None:
+    def emit_telemetry() -> None:
+        telemetry = getattr(request.app.state, "telemetry_service", None)
+        if telemetry is None:
+            return
         record_admin_audit_telemetry(
             telemetry,
             action=action,
@@ -41,3 +44,10 @@ async def record_admin_audit(
             actor_id=actor.id,
             after_json=sanitized_after,
         )
+
+    transaction = getattr(request.state, "database_transaction", None)
+    if isinstance(transaction, RequestTransaction) and transaction.add_after_commit(
+        emit_telemetry,
+    ):
+        return
+    emit_telemetry()

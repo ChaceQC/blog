@@ -39,9 +39,10 @@ from app.services.links import (
 from app.services.logs import InMemoryAccessLogDedupeBackend
 from app.services.rate_limit import RateLimitRule, RateLimitService
 from app.services.settings import SettingService
+from tests.encryption_manager_helpers import PreparedResponseManagerMixin
 
 
-class FakeEncryptionSessionManager:
+class FakeEncryptionSessionManager(PreparedResponseManagerMixin):
     def __init__(
         self,
         decrypted_payload: dict[str, object] | None = None,

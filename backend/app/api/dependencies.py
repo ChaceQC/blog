@@ -1,3 +1,4 @@
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -11,7 +12,7 @@ from app.api.state import (
     get_app_telemetry_service,
 )
 from app.core.config import Settings, get_settings
-from app.core.database import get_session
+from app.core.database import RequestTransaction, get_session
 from app.core.storage import LocalStorageProvider
 from app.providers.telemetry import TelemetryService
 from app.repositories.comments import CommentRepository
@@ -41,6 +42,40 @@ SessionDependency = Annotated[AsyncSession, Depends(get_session)]
 SettingsDependency = Annotated[Settings, Depends(get_settings)]
 
 
+def get_request_transaction(
+    request: Request,
+    session: SessionDependency,
+) -> RequestTransaction:
+    transaction = getattr(request.state, "database_transaction", None)
+    if isinstance(transaction, RequestTransaction):
+        return transaction
+    transaction = RequestTransaction(session)
+    request.state.database_transaction = transaction
+    return transaction
+
+
+RequestTransactionContextDependency = Annotated[
+    RequestTransaction,
+    Depends(get_request_transaction),
+]
+
+
+async def manage_request_transaction(
+    transaction: RequestTransactionContextDependency,
+) -> AsyncIterator[RequestTransaction]:
+    transaction.begin()
+    try:
+        yield transaction
+    finally:
+        await transaction.rollback()
+
+
+RequestTransactionDependency = Annotated[
+    RequestTransaction,
+    Depends(manage_request_transaction),
+]
+
+
 def get_telemetry_service(
     connection: HTTPConnection,
     settings: SettingsDependency,
@@ -68,7 +103,7 @@ def get_comment_service(
 ) -> CommentService:
     return CommentService(
         repository=CommentRepository(session),
-        identity=CommentIdentityService(secret_key=settings.secret_key),
+        identity=CommentIdentityService(secret_key=settings.comment_identity_key),
         pending_limit=settings.comment_pending_limit,
         duplicate_window_seconds=settings.comment_duplicate_window_seconds,
         risk_limit_max_attempts=settings.comment_risk_rate_limit_max_attempts,
@@ -87,11 +122,13 @@ def get_file_service(
     session: SessionDependency,
     settings: SettingsDependency,
     telemetry: TelemetryServiceDependency,
+    transaction: RequestTransactionContextDependency,
 ) -> FileService:
     return FileService(
         repository=FileRepository(session),
         storage=LocalStorageProvider(settings.upload_root),
         telemetry=telemetry,
+        transaction=transaction,
     )
 
 
@@ -172,7 +209,7 @@ def get_post_interaction_service(
     return PostInteractionService(
         repository=ContentRepository(session),
         dedupe_backend=dedupe_backend,
-        secret_key=settings.secret_key,
+        secret_key=settings.post_interaction_key,
         view_dedupe_seconds=settings.post_view_dedupe_seconds,
         like_risk_window_seconds=settings.post_like_risk_window_seconds,
         telemetry=telemetry,
