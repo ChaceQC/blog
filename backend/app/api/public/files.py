@@ -95,7 +95,7 @@ async def create_public_file_temporary_url(
     try:
         access = await service.create_public_temporary_access(
             file_id=file_id,
-            secret_key=settings.secret_key,
+            secret_key=settings.file_token_signing_key,
             expires_seconds=settings.file_temporary_url_expire_seconds,
         )
     except ManagedFileNotFoundError as exc:
@@ -164,7 +164,7 @@ async def download_public_file(
         download = await service.prepare_public_download(
             file_id=file_id,
             token=token,
-            secret_key=settings.secret_key,
+            secret_key=settings.file_token_signing_key,
             upload_root=settings.upload_root,
         )
     except ManagedFileNotFoundError as exc:
@@ -223,7 +223,7 @@ async def render_post_file(
         expires=expires,
         post_slug=slug,
         file_id=file_id,
-        secret_key=settings.secret_key,
+        secret_key=settings.file_token_signing_key,
     ):
         await _record_file_access(
             logs,
@@ -304,7 +304,7 @@ async def thumbnail_post_file(
         expires=expires,
         post_slug=slug,
         file_id=file_id,
-        secret_key=settings.secret_key,
+        secret_key=settings.file_token_signing_key,
     ):
         await _record_file_access(
             logs,

@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import utc_now
+from app.core.database import commit_session
 from app.models.setting import Setting
 
 
@@ -57,7 +58,7 @@ class SettingRepository:
         return setting
 
     async def commit(self) -> None:
-        await self.session.commit()
+        await commit_session(self.session)
 
     async def refresh(self, instance: object) -> None:
         await self.session.refresh(instance)

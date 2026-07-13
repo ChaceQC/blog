@@ -59,6 +59,10 @@ export async function getEncryptionSession(
   ) {
     return activeSession
   }
+  if (activeSession) {
+    disposeEncryptionSession(activeSession)
+    activeSessions.delete(scope)
+  }
   if (signal?.aborted) {
     return Promise.reject(abortError())
   }
@@ -82,7 +86,10 @@ export async function createFreshEncryptionSession(
   scope: EncryptionScope,
   signal?: AbortSignal,
 ): Promise<EncryptionSession> {
-  activeSessions.get(scope)?.saltSocket?.close()
+  const activeSession = activeSessions.get(scope)
+  if (activeSession) {
+    disposeEncryptionSession(activeSession)
+  }
   activeSessions.delete(scope)
   pendingSessions.delete(scope)
   if (signal?.aborted) {
@@ -130,6 +137,16 @@ export async function createEncryptionRequestHeaders(
   }
 }
 
+export function discardResponseSalt(
+  session: EncryptionSession,
+  saltId: string | null | undefined,
+): void {
+  if (!saltId) {
+    return
+  }
+  responseSaltRegistry.delete(responseSaltRegistryKey(session.id, saltId))
+}
+
 export async function takeLoginCapsuleSalt(
   session: EncryptionSession,
 ): Promise<EncryptionSaltLease> {
@@ -140,6 +157,7 @@ function rememberResponseSalt(
   session: EncryptionSession,
   lease: EncryptionSaltLease,
 ): void {
+  cleanupExpiredResponseSalts()
   responseSaltRegistry.set(responseSaltRegistryKey(session.id, lease.leaseId), lease)
 }
 
@@ -297,12 +315,32 @@ function consumeResponseSalt(
   session: EncryptionSession,
   saltId: string,
 ): EncryptionSaltLease {
-  const salt = responseSaltRegistry.get(responseSaltRegistryKey(session.id, saltId))
+  const registryKey = responseSaltRegistryKey(session.id, saltId)
+  const salt = responseSaltRegistry.get(registryKey)
   if (!salt) {
     throw new Error('响应 salt 不存在或已使用')
   }
-  responseSaltRegistry.delete(responseSaltRegistryKey(session.id, saltId))
+  responseSaltRegistry.delete(registryKey)
   return salt
+}
+
+function cleanupExpiredResponseSalts(): void {
+  const now = Date.now()
+  for (const [key, lease] of responseSaltRegistry) {
+    if (lease.expiresAt <= now) {
+      responseSaltRegistry.delete(key)
+    }
+  }
+}
+
+function disposeEncryptionSession(session: EncryptionSession): void {
+  session.saltSocket?.close()
+  const prefix = `${session.id}:`
+  for (const key of responseSaltRegistry.keys()) {
+    if (key.startsWith(prefix)) {
+      responseSaltRegistry.delete(key)
+    }
+  }
 }
 
 async function createSaltSocket(

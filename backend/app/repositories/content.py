@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from sqlalchemy import case, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import commit_session
 from app.models.content import (
     Category,
     Page,
@@ -290,7 +291,7 @@ class ContentRepository(ContentPublicQueryMixin):
         return page
 
     async def commit(self) -> None:
-        await self.session.commit()
+        await commit_session(self.session)
 
     async def refresh(self, instance: object) -> None:
         await self.session.refresh(instance)

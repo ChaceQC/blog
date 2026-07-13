@@ -1,6 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import commit_session
 from app.models.auth import Role, User, UserRole
 
 
@@ -62,4 +63,4 @@ class AdminBootstrapRepository:
         self.session.add(UserRole(user_id=user_id, role_id=role_id))
 
     async def commit(self) -> None:
-        await self.session.commit()
+        await commit_session(self.session)

@@ -9,6 +9,7 @@ from app.core.encryption import EncryptionProfile
 from app.main import app
 from app.schemas.encryption import EncryptedApiResponse
 from app.services.auth import AuthenticatedUser
+from tests.encryption_manager_helpers import PreparedResponseManagerMixin
 
 
 class FakeLogService:
@@ -81,7 +82,7 @@ class FakeLogService:
         return 0
 
 
-class FakeEncryptionSessionManager:
+class FakeEncryptionSessionManager(PreparedResponseManagerMixin):
     def __init__(self) -> None:
         self.payload: dict[str, object] | None = None
 
@@ -173,7 +174,10 @@ def test_admin_logs_reject_oversized_offset() -> None:
     try:
         response = client.get(
             "/api/admin/login-logs?offset=10001",
-            headers={"X-Encryption-Session": "sensitive-session"},
+            headers={
+                "X-Encryption-Session": "sensitive-session",
+                "X-Encryption-Response-Salt": "test-response-salt",
+            },
         )
     finally:
         app.dependency_overrides.clear()

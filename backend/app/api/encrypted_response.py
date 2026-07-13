@@ -11,7 +11,11 @@ from app.schemas.encryption import (
     EncryptionSessionScope,
     JsonObject,
 )
-from app.services.encryption import EncryptionSessionError, EncryptionSessionManager
+from app.services.encryption import (
+    EncryptionSessionError,
+    EncryptionSessionManager,
+    PreparedResponseEncryption,
+)
 
 
 async def encrypted_response(
@@ -22,39 +26,24 @@ async def encrypted_response(
     profile: EncryptionProfile,
     scope: EncryptionSessionScope = "admin",
 ) -> EncryptedApiResponse:
-    session_id = require_encryption_session(request)
-    cached_validation = _cached_validation(
+    prepared = await prepare_encrypted_response(
         request,
-        session_id=session_id,
-        scope=scope,
+        manager=manager,
         profile=profile,
+        scope=scope,
     )
-
     try:
-        if cached_validation:
-            return await manager.encrypt_response_for_validated_session(
-                session_id=session_id,
-                scope=scope,
-                profile=profile,
-                payload=payload.model_dump(mode="json"),
-                response_salt_id=require_response_salt_id(request),
-            )
-        response = await manager.encrypt_response(
-            session_id=session_id,
-            esid=encryption_sid_from_request(request),
-            esid_salt_id=encryption_esid_salt_id_from_request(request),
-            scope=scope,
-            profile=profile,
+        return manager.encrypt_prepared_response(
+            prepared=prepared,
             payload=payload.model_dump(mode="json"),
-            response_salt_id=require_response_salt_id(request),
         )
-        _cache_validation(request, session_id=session_id, scope=scope, profile=profile)
-        return response
     except EncryptionSessionError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="invalid encryption session",
         ) from exc
+    finally:
+        request.state.encryption_response_preparation = None
 
 
 def require_encryption_session(request: Request) -> str:
@@ -79,16 +68,68 @@ async def validate_encryption_session(
     profile: EncryptionProfile,
     scope: EncryptionSessionScope = "admin",
 ) -> None:
+    await prepare_encrypted_response(
+        request,
+        manager=manager,
+        profile=profile,
+        scope=scope,
+    )
+
+
+async def prepare_encrypted_response(
+    request: Request,
+    *,
+    manager: EncryptionSessionManager,
+    profile: EncryptionProfile,
+    scope: EncryptionSessionScope = "admin",
+) -> PreparedResponseEncryption:
     session_id = require_encryption_session(request)
+    if not _cached_validation(
+        request,
+        session_id=session_id,
+        scope=scope,
+        profile=profile,
+    ):
+        try:
+            await manager.validate_session(
+                session_id=session_id,
+                esid=encryption_sid_from_request(request),
+                esid_salt_id=encryption_esid_salt_id_from_request(request),
+                scope=scope,
+                profile=profile,
+            )
+            _cache_validation(
+                request,
+                session_id=session_id,
+                scope=scope,
+                profile=profile,
+            )
+        except EncryptionSessionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="invalid encryption session",
+            ) from exc
+
+    response_salt_id = require_response_salt_id(request)
+    cached_preparation = _cached_response_preparation(
+        request,
+        session_id=session_id,
+        response_salt_id=response_salt_id,
+        scope=scope,
+        profile=profile,
+    )
+    if cached_preparation is not None:
+        return cached_preparation
+
     try:
-        await manager.validate_session(
+        prepared = await manager.prepare_response_for_validated_session(
             session_id=session_id,
-            esid=encryption_sid_from_request(request),
-            esid_salt_id=encryption_esid_salt_id_from_request(request),
             scope=scope,
             profile=profile,
+            response_salt_id=response_salt_id,
         )
-        _cache_validation(request, session_id=session_id, scope=scope, profile=profile)
+        request.state.encryption_response_preparation = prepared
+        return prepared
     except EncryptionSessionError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -115,12 +156,18 @@ async def decrypt_encrypted_request(
             payload=payload,
         )
         _cache_validation(request, session_id=session_id, scope=scope, profile=profile)
-        return decrypted
     except EncryptionSessionError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="invalid encrypted request",
         ) from exc
+    await prepare_encrypted_response(
+        request,
+        manager=manager,
+        profile=profile,
+        scope=scope,
+    )
+    return decrypted
 
 
 def encryption_sid_from_request(request: Request) -> str | None:
@@ -186,3 +233,24 @@ def _cached_validation(
         scope,
         profile.value,
     )
+
+
+def _cached_response_preparation(
+    request: Request,
+    *,
+    session_id: str,
+    response_salt_id: str,
+    scope: EncryptionSessionScope,
+    profile: EncryptionProfile,
+) -> PreparedResponseEncryption | None:
+    prepared = getattr(request.state, "encryption_response_preparation", None)
+    if not isinstance(prepared, PreparedResponseEncryption):
+        return None
+    if (
+        prepared.session_id != session_id
+        or prepared.response_salt_id != response_salt_id
+        or prepared.scope != scope
+        or prepared.profile != profile
+    ):
+        return None
+    return prepared

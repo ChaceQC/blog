@@ -12,6 +12,7 @@ from app.api.admin.dependencies import (
 from app.api.dependencies import (
     EncryptionSessionManagerDependency,
     LogServiceDependency,
+    RequestTransactionDependency,
     SettingServiceDependency,
 )
 from app.api.encrypted_response import (
@@ -62,6 +63,7 @@ async def update_setting(
     payload: EncryptedApiRequest,
     current_user: SettingWriterDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     _: AdminCsrfDependency,
     service: SettingServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
@@ -102,10 +104,12 @@ async def update_setting(
             "is_public": setting.is_public,
         },
     )
-    return await _settings_response(
-        AdminSettingItem.model_validate(service.admin_setting_response(setting)),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await _settings_response(
+            AdminSettingItem.model_validate(service.admin_setting_response(setting)),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 

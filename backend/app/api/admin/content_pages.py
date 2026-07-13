@@ -17,6 +17,7 @@ from app.api.dependencies import (
     ContentServiceDependency,
     EncryptionSessionManagerDependency,
     LogServiceDependency,
+    RequestTransactionDependency,
 )
 from app.schemas.content import (
     AdminPageItem,
@@ -63,6 +64,7 @@ async def create_page(
     _: AdminCsrfDependency,
     current_user: PageWriterDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: ContentServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -98,10 +100,12 @@ async def create_page(
         entity_id=page.id,
         after_json=page_audit_payload(page),
     )
-    return await content_response(
-        AdminPageItem.model_validate(service.admin_page_response(page)),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await content_response(
+            AdminPageItem.model_validate(service.admin_page_response(page)),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -133,6 +137,7 @@ async def update_page(
     _: AdminCsrfDependency,
     current_user: PageWriterDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: ContentServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -165,10 +170,12 @@ async def update_page(
             "changed_fields": sorted(page_payload.model_fields_set),
         },
     )
-    return await content_response(
-        AdminPageItem.model_validate(service.admin_page_response(page)),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await content_response(
+            AdminPageItem.model_validate(service.admin_page_response(page)),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -176,8 +183,10 @@ async def update_page(
 async def delete_page(
     page_id: int,
     _: AdminCsrfDependency,
+    __: AdminContentEncryptionDependency,
     current_user: PageWriterDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: ContentServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -196,10 +205,12 @@ async def delete_page(
         entity_id=page.id,
         after_json={**page_audit_payload(page), "deleted": True},
     )
-    return await content_response(
-        AdminPageItem.model_validate(service.admin_page_response(page)),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await content_response(
+            AdminPageItem.model_validate(service.admin_page_response(page)),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 

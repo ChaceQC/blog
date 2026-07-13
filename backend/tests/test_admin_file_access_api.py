@@ -87,7 +87,7 @@ def test_admin_file_preview_uses_signed_cache_headers(tmp_path) -> None:
     access = create_admin_file_preview_token(
         file_id=1,
         expires_seconds=settings.file_temporary_url_expire_seconds,
-        secret_key=settings.secret_key,
+        secret_key=settings.file_token_signing_key,
     )
 
     try:

@@ -6,6 +6,10 @@ from urllib.parse import urlparse
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.security_keys import derive_security_key
+
+JWT_AUDIENCE = "blog-admin"
+
 
 class Settings(BaseSettings):
     app_name: str
@@ -125,6 +129,34 @@ class Settings(BaseSettings):
         if value.startswith("mysql+asyncmy://"):
             return value.replace("mysql+asyncmy://", "mysql+aiomysql://", 1)
         return value
+
+    @property
+    def jwt_issuer(self) -> str:
+        return self.public_base_url.rstrip("/")
+
+    @property
+    def jwt_audience(self) -> str:
+        return JWT_AUDIENCE
+
+    @property
+    def jwt_signing_key(self) -> str:
+        return derive_security_key(self.secret_key, "jwt-access")
+
+    @property
+    def file_token_signing_key(self) -> str:
+        return derive_security_key(self.secret_key, "file-token")
+
+    @property
+    def avatar_cache_signing_key(self) -> str:
+        return derive_security_key(self.secret_key, "avatar-cache-token")
+
+    @property
+    def comment_identity_key(self) -> str:
+        return derive_security_key(self.secret_key, "comment-identity")
+
+    @property
+    def post_interaction_key(self) -> str:
+        return derive_security_key(self.secret_key, "post-interaction")
 
     @model_validator(mode="after")
     def validate_production_safety(self) -> "Settings":

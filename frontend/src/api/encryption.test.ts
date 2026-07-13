@@ -353,6 +353,89 @@ describe('getEncryptionSession', () => {
     expect(saltWebSocketInstances).toHaveLength(0)
   })
 
+  it('discards a reserved response salt after a network failure', async () => {
+    vi.setSystemTime(new Date('2026-06-23T00:00:00Z'))
+    window.history.replaceState({}, '', '/')
+    captureCookieWrites()
+    vi.stubGlobal('fetch', sessionFetchMock('public-session', 'public'))
+
+    const encryption = await import('./encryption.ts')
+    const session = await encryption.getEncryptionSession('content-v1', 'public')
+    let responseSaltId: string | null = null
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((_, init) => {
+        responseSaltId = new Headers(init?.headers).get(
+          'X-Encryption-Response-Salt',
+        )
+        return Promise.reject(new TypeError('network failed'))
+      }),
+    )
+    const { apiGetEncrypted } = await import('./client.ts')
+
+    await expect(
+      apiGetEncrypted('/public/posts?limit=1&offset=0', 'content-v1', {
+        encryptionScope: 'public',
+      }),
+    ).rejects.toThrow('network failed')
+
+    expect(responseSaltId).toBeTruthy()
+    if (!responseSaltId) {
+      throw new Error('response salt was not captured')
+    }
+    await expect(
+      encryption.decryptEncryptedResponse(
+        encryptedEnvelope(responseSaltId),
+        'content-v1',
+        session,
+      ),
+    ).rejects.toThrow('响应 salt 不存在或已使用')
+  })
+
+  it('discards a reserved response salt after an HTTP failure', async () => {
+    vi.setSystemTime(new Date('2026-06-23T00:00:00Z'))
+    window.history.replaceState({}, '', '/')
+    captureCookieWrites()
+    vi.stubGlobal('fetch', sessionFetchMock('public-session', 'public'))
+
+    const encryption = await import('./encryption.ts')
+    const session = await encryption.getEncryptionSession('content-v1', 'public')
+    let responseSaltId: string | null = null
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((_, init) => {
+        responseSaltId = new Headers(init?.headers).get(
+          'X-Encryption-Response-Salt',
+        )
+        return Promise.resolve(
+          new Response(JSON.stringify({ detail: 'server failed' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+      }),
+    )
+    const { apiGetEncrypted } = await import('./client.ts')
+
+    await expect(
+      apiGetEncrypted('/public/posts?limit=1&offset=0', 'content-v1', {
+        encryptionScope: 'public',
+      }),
+    ).rejects.toMatchObject({ status: 500 })
+
+    expect(responseSaltId).toBeTruthy()
+    if (!responseSaltId) {
+      throw new Error('response salt was not captured')
+    }
+    await expect(
+      encryption.decryptEncryptedResponse(
+        encryptedEnvelope(responseSaltId),
+        'content-v1',
+        session,
+      ),
+    ).rejects.toThrow('响应 salt 不存在或已使用')
+  })
+
   it('blocks queued salt requests during policy cooldown without opening more websockets', async () => {
     vi.setSystemTime(new Date('2026-06-23T00:00:00Z'))
     window.history.replaceState({}, '', '/')
@@ -463,6 +546,16 @@ function captureCookieWrites(): string[] {
     delete (document as { cookie?: string }).cookie
   }
   return writes
+}
+
+function encryptedEnvelope(saltId: string) {
+  return {
+    session_id: 'public-session',
+    profile: 'content-v1' as const,
+    salt_id: saltId,
+    nonce: 'test-nonce',
+    ciphertext: 'test-ciphertext',
+  }
 }
 
 const ESID_COOKIE_SIZE_LIMIT = 512

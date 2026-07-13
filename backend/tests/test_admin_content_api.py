@@ -1,6 +1,7 @@
 ﻿from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.api.admin.dependencies import get_current_admin_user
@@ -14,6 +15,7 @@ from app.main import app
 from app.schemas.encryption import EncryptedApiRequest, EncryptedApiResponse
 from app.services.auth import AuthenticatedUser
 from app.services.content import CreatePostCommand
+from tests.encryption_manager_helpers import PreparedResponseManagerMixin
 
 
 class FakeContentService:
@@ -130,7 +132,21 @@ class FailIfListCalledContentService(FakeContentService):
         raise AssertionError("post list service should not be called")
 
 
-class FakeEncryptionSessionManager:
+class FailIfMutationCalledContentService(FakeContentService):
+    async def create_post(self, command: CreatePostCommand) -> object:
+        raise AssertionError("post create service should not be called")
+
+    async def publish_post(self, post_id: int) -> object:
+        raise AssertionError("post publish service should not be called")
+
+    async def delete_post(self, post_id: int) -> object:
+        raise AssertionError("post delete service should not be called")
+
+    async def delete_page(self, page_id: int) -> object:
+        raise AssertionError("page delete service should not be called")
+
+
+class FakeEncryptionSessionManager(PreparedResponseManagerMixin):
     def __init__(self, decrypted_payload: dict[str, object] | None = None) -> None:
         self.decrypted_payload = decrypted_payload or {}
         self.payload: dict[str, object] | None = None
@@ -265,6 +281,95 @@ def test_admin_posts_reject_missing_encryption_session() -> None:
 
     assert response.status_code == 400
     assert response.json()["detail"] == "missing encryption session"
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    (
+        ("POST", "/api/admin/posts/1/publish"),
+        ("DELETE", "/api/admin/posts/1"),
+        ("DELETE", "/api/admin/pages/1"),
+    ),
+)
+def test_admin_content_mutations_validate_encryption_before_service(
+    method: str,
+    path: str,
+) -> None:
+    client = TestClient(app)
+    client.cookies.set("blog_admin_csrf", "csrf-token")
+    app.dependency_overrides[get_current_admin_user] = lambda: AuthenticatedUser(
+        id=1,
+        username="admin",
+        display_name="管理员",
+        roles=["super_admin"],
+        permissions=["*"],
+    )
+    app.dependency_overrides[get_content_service] = lambda: (
+        FailIfMutationCalledContentService()
+    )
+    app.dependency_overrides[get_encryption_session_manager] = (
+        lambda: FakeEncryptionSessionManager()
+    )
+    app.dependency_overrides[get_log_service] = lambda: FakeLogService()
+
+    try:
+        response = client.request(
+            method,
+            path,
+            headers={"X-CSRF-Token": "csrf-token"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "missing encryption session"
+
+
+def test_encrypted_mutation_requires_response_salt_before_service() -> None:
+    client = TestClient(app)
+    client.cookies.set("blog_admin_csrf", "csrf-token")
+    manager = FakeEncryptionSessionManager(
+        decrypted_payload={
+            "title": "第二篇文章",
+            "slug": "second-post",
+            "content_md": "正文",
+            "status": "draft",
+            "visibility": "public",
+        },
+    )
+    app.dependency_overrides[get_current_admin_user] = lambda: AuthenticatedUser(
+        id=1,
+        username="admin",
+        display_name="管理员",
+        roles=["super_admin"],
+        permissions=["*"],
+    )
+    app.dependency_overrides[get_content_service] = lambda: (
+        FailIfMutationCalledContentService()
+    )
+    app.dependency_overrides[get_encryption_session_manager] = lambda: manager
+    app.dependency_overrides[get_log_service] = lambda: FakeLogService()
+
+    try:
+        response = client.post(
+            "/api/admin/posts",
+            headers={
+                "X-CSRF-Token": "csrf-token",
+                "X-Encryption-Session": "content-session",
+            },
+            json={
+                "session_id": "content-session",
+                "profile": "content-v1",
+                "salt_id": "test-request-salt",
+                "nonce": "test-nonce",
+                "ciphertext": "test-ciphertext",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "missing encryption salt"
 
 
 def test_create_admin_post_decrypts_content_request() -> None:

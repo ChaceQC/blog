@@ -20,6 +20,7 @@ from app.api.dependencies import (
     EncryptionSessionManagerDependency,
     FileServiceDependency,
     LogServiceDependency,
+    RequestTransactionDependency,
     SettingsDependency,
 )
 from app.api.telemetry import (
@@ -38,6 +39,7 @@ from app.schemas.files import (
 from app.schemas.pagination import PAGE_OFFSET_MAX
 from app.services.files import (
     FileAccessDeniedError,
+    FileContentConflictError,
     FileTooLargeError,
     FileValidationError,
     ManagedFileNotFoundError,
@@ -72,6 +74,8 @@ async def upload_file(
     current_user: FileUploaderDependency,
     request: Request,
     _: AdminCsrfDependency,
+    __: AdminContentEncryptionDependency,
+    _transaction: RequestTransactionDependency,
     service: FileServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     settings: SettingsDependency,
@@ -110,6 +114,11 @@ async def upload_file(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail="file is too large",
         ) from exc
+    except FileContentConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="file content already exists with different metadata",
+        ) from exc
     except FileValidationError as exc:
         telemetry = getattr(request.app.state, "telemetry_service", None)
         if telemetry is not None:
@@ -135,18 +144,22 @@ async def upload_file(
     )
     telemetry = getattr(request.app.state, "telemetry_service", None)
     if telemetry is not None:
-        record_file_upload_telemetry(
-            telemetry,
-            outcome="ok",
-            visibility=visibility,
-            public_listed=public_listed,
-            entity_id=uploaded_file.id,
-            size_bytes=uploaded_file.size_bytes,
+        _transaction.add_after_commit(
+            lambda: record_file_upload_telemetry(
+                telemetry,
+                outcome="ok",
+                visibility=visibility,
+                public_listed=public_listed,
+                entity_id=uploaded_file.id,
+                size_bytes=uploaded_file.size_bytes,
+            ),
         )
-    return await files_response(
-        AdminFileItem.model_validate(uploaded_file),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await files_response(
+            AdminFileItem.model_validate(uploaded_file),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -154,8 +167,10 @@ async def upload_file(
 async def delete_file(
     file_id: int,
     _: AdminCsrfDependency,
+    __: AdminContentEncryptionDependency,
     current_user: FileDeleterDependency,
     request: Request,
+    _transaction: RequestTransactionDependency,
     service: FileServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     logs: LogServiceDependency,
@@ -179,15 +194,19 @@ async def delete_file(
     )
     telemetry = getattr(request.app.state, "telemetry_service", None)
     if telemetry is not None:
-        record_file_deleted_telemetry(
-            telemetry,
-            entity_id=file.id,
-            actor_id=current_user.id,
+        _transaction.add_after_commit(
+            lambda: record_file_deleted_telemetry(
+                telemetry,
+                entity_id=file.id,
+                actor_id=current_user.id,
+            ),
         )
-    return await files_response(
-        AdminFileItem.model_validate(file),
-        request=request,
-        encryption_manager=encryption_manager,
+    return await _transaction.commit_result(
+        await files_response(
+            AdminFileItem.model_validate(file),
+            request=request,
+            encryption_manager=encryption_manager,
+        ),
     )
 
 
@@ -205,7 +224,7 @@ async def create_file_temporary_url(
     try:
         access = await service.create_temporary_access(
             file_id=file_id,
-            secret_key=settings.secret_key,
+            secret_key=settings.file_token_signing_key,
             expires_seconds=settings.file_temporary_url_expire_seconds,
         )
     except ManagedFileNotFoundError as exc:

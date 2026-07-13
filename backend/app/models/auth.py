@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, LargeBinary, SmallInteger, String, Text, func
+from sqlalchemy import ForeignKey, Index, LargeBinary, SmallInteger, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import (
@@ -84,6 +84,10 @@ class RolePermission(Base):
 
 class RefreshToken(Base):
     __tablename__ = "refresh_tokens"
+    __table_args__ = (
+        Index("idx_refresh_tokens_family", "family_id"),
+        Index("idx_refresh_tokens_parent", "parent_token_id"),
+    )
 
     id: Mapped[int] = pk_column()
     user_id: Mapped[int] = mapped_column(
@@ -92,8 +96,18 @@ class RefreshToken(Base):
         nullable=False,
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    family_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    parent_token_id: Mapped[int | None] = mapped_column(
+        BIGINT_UNSIGNED,
+        ForeignKey("refresh_tokens.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     expires_at: Mapped[datetime] = mapped_column(DATETIME_6, nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DATETIME_6, nullable=True)
+    revocation_reason: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DATETIME_6,
         server_default=func.now(),

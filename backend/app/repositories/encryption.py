@@ -3,6 +3,7 @@ from datetime import datetime
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import commit_session
 from app.models.auth import EncryptionSession
 
 
@@ -95,4 +96,4 @@ class EncryptionSessionRepository:
         return result.rowcount or 0
 
     async def commit(self) -> None:
-        await self.session.commit()
+        await commit_session(self.session)

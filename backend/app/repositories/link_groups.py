@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import commit_session
 from app.models.link import FriendLinkGroup
 from app.models.site import SiteNavGroup
 
@@ -102,7 +103,7 @@ class LinkGroupRepository:
         return group
 
     async def commit(self) -> None:
-        await self.session.commit()
+        await commit_session(self.session)
 
     async def refresh(self, instance: object) -> None:
         await self.session.refresh(instance)

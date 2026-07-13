@@ -81,7 +81,7 @@ async def list_public_posts(
                 _signed_public_post_item(
                     post,
                     expires_seconds=settings.file_temporary_url_expire_seconds,
-                    secret_key=settings.secret_key,
+                    secret_key=settings.file_token_signing_key,
                 )
                 for post in posts
             ],
@@ -254,7 +254,7 @@ async def get_public_post(
     detail = _public_post_detail(
         post,
         expires_seconds=settings.file_temporary_url_expire_seconds,
-        secret_key=settings.secret_key,
+        secret_key=settings.file_token_signing_key,
     )
     signed_detail = detail.model_copy(
         update={
@@ -262,7 +262,7 @@ async def get_public_post(
                 content_html=detail.content_html,
                 post_slug=detail.slug,
                 expires_seconds=settings.file_temporary_url_expire_seconds,
-                secret_key=settings.secret_key,
+                secret_key=settings.file_token_signing_key,
             ),
         },
     )

@@ -23,6 +23,7 @@ from app.schemas.encryption import (
 )
 from app.services.auth import AuthenticatedUser, TokenPair
 from app.services.rate_limit import create_rate_limit_service
+from tests.encryption_manager_helpers import PreparedResponseManagerMixin
 
 
 @pytest.fixture
@@ -138,7 +139,7 @@ def _login_capsule_payload() -> dict[str, object]:
     }
 
 
-class FakeEncryptionSessionManager:
+class FakeEncryptionSessionManager(PreparedResponseManagerMixin):
     async def create_session(
         self,
         *,

@@ -14,6 +14,10 @@ class InvalidFileVisibilityError(FileValidationError):
     pass
 
 
+class FileContentConflictError(FileValidationError):
+    pass
+
+
 class ManagedFileNotFoundError(Exception):
     pass
 

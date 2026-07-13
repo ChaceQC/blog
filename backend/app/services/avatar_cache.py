@@ -35,7 +35,7 @@ class AvatarCacheService:
     async def get_cached_avatar(self, token: str) -> AvatarCacheResult:
         source_url = verify_avatar_cache_token(
             token,
-            secret_key=self.settings.secret_key,
+            secret_key=self.settings.avatar_cache_signing_key,
         )
         return await asyncio.to_thread(self._get_cached_avatar, source_url)
 
@@ -101,7 +101,10 @@ def public_avatar_cache_url(
     parsed = urlparse(source_url)
     if parsed.scheme.lower() not in {"http", "https"}:
         return source_url
-    token = create_avatar_cache_token(source_url, secret_key=settings.secret_key)
+    token = create_avatar_cache_token(
+        source_url,
+        secret_key=settings.avatar_cache_signing_key,
+    )
     return (
         f"{_public_origin(settings=settings, request_base_url=request_base_url)}"
         f"{AVATAR_CACHE_API_PREFIX}/{token}"
