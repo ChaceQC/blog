@@ -7,6 +7,7 @@ import {
   publicErrorMessage,
 } from '../../api/client.ts'
 import { MathHtml } from '../../components/MathHtml.tsx'
+import { PublicArticleSkeleton } from '../../components/PublicSkeleton.tsx'
 import { getPublicPage } from '../../features/posts/api.ts'
 import { usePageSeo } from '../../features/seo/usePageSeo.ts'
 import { siteSettings } from '../../features/settings/siteSettings.ts'
@@ -36,16 +37,16 @@ export function PageDetailPage() {
 
   if (isLoading) {
     return (
-      <div className="page-flow page-flow--narrow">
-        <p className="empty-state">正在打开页面。</p>
+      <div className="page-flow page-flow--reading">
+        <PublicArticleSkeleton />
       </div>
     )
   }
 
   if (isError || !page) {
     return (
-      <div className="page-flow page-flow--narrow">
-        <section className="page-heading">
+      <div className="page-flow page-flow--reading">
+        <section className="page-heading page-heading--compact">
           <small>PAGE</small>
           <h1>{pageErrorTitle}</h1>
           <p>{pageErrorDescription}</p>
@@ -59,17 +60,17 @@ export function PageDetailPage() {
   }
 
   return (
-    <article className="page-flow page-flow--narrow post-detail">
+    <article className="page-flow page-flow--reading post-detail">
       <Link className="timeline-link" to="/">
         <ArrowLeft size={16} strokeWidth={1.8} aria-hidden="true" />
         返回首页
       </Link>
-      <header className="page-heading post-detail__header">
+      <header className="page-heading page-heading--article post-detail__header">
         <small>PAGE</small>
         <h1>{page.seo_title ?? page.title}</h1>
         {page.seo_description ? <p>{page.seo_description}</p> : null}
       </header>
-      <MathHtml className="post-prose" html={page.content_html} />
+      <MathHtml className="post-prose" enhanceCodeBlocks html={page.content_html} />
     </article>
   )
 }

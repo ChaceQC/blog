@@ -1,6 +1,6 @@
 import type { PublicTaxonomyItem } from './types.ts'
 
-export const pageDescription = '按发布时间收起已经公开的文章和随手记下的长句。'
+export const pageDescription = '按时间整理所有公开文章，支持按分类与标签筛选。'
 
 export type TaxonomyScope = {
   kind: 'category' | 'tag'
@@ -35,14 +35,14 @@ export function archiveHeading(
     return {
       eyebrow: 'CATEGORY',
       title: `分类：${activeFilterLabel}`,
-      description: '按分类归拢同一主题下已经公开的文章。',
+      description: `当前展示「${activeFilterLabel}」分类下的全部文章。`,
     }
   }
   if (taxonomy?.kind === 'tag') {
     return {
       eyebrow: 'TAG',
       title: activeFilterLabel,
-      description: '按标签串起散落在不同文章里的关键词。',
+      description: `当前展示带有「${activeFilterLabel}」标签的全部文章。`,
     }
   }
   return {

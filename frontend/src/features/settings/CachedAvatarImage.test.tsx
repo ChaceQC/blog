@@ -101,6 +101,44 @@ describe('CachedAvatarImage', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('falls back to original avatar url when avatar cache returns fallback header', async () => {
+    const payload = btoa(
+      JSON.stringify({ version: 1, url: 'https://github.com/ChaceQC.png' }),
+    )
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '')
+    fetchMock.mockResolvedValue(
+      new Response('<svg></svg>', {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/svg+xml',
+          'X-Avatar-Fallback': '1',
+        },
+      }),
+    )
+
+    render(
+      <CachedAvatarImage
+        alt="头像"
+        src={`http://127.0.0.1:18080/api/public/avatar-cache/${payload}.sig`}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('img', { name: '头像' }).getAttribute('src')).toBe(
+        'https://github.com/ChaceQC.png',
+      )
+    })
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/public/avatar-cache/${payload}.sig`,
+      expect.objectContaining({
+        cache: 'no-cache',
+        credentials: 'same-origin',
+      }),
+    )
+  })
+
   it('deletes a broken frontend cached avatar when the cached image fails to load', async () => {
     entries.push({
       request: avatarRequest('/api/public/avatar-cache/token'),

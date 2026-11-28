@@ -160,12 +160,41 @@
 }
 
 .post-row {
+  position: relative;
   display: grid;
   grid-template-columns: 54px minmax(0, 156px) minmax(0, 1fr);
   gap: 18px;
   min-height: 132px;
-  padding: 24px 0;
+  padding: 24px 12px;
+  margin: 0 -12px;
+  border-radius: 12px;
   border-bottom: 1px solid var(--color-border);
+  cursor: pointer;
+}
+
+.post-row:hover {
+  background: rgba(240, 239, 235, 0.42);
+}
+
+.post-row__title-link {
+  position: static;
+  border-radius: 4px;
+}
+
+.post-row__title-link::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+  content: "";
+}
+
+.post-row__title-link:focus-visible {
+  box-shadow: none;
+}
+
+.post-row:has(.post-row__title-link:focus-visible) {
+  box-shadow: 0 0 0 3px rgba(197, 100, 115, 0.22);
 }
 
 .post-row__cover {

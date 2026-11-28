@@ -78,7 +78,8 @@ function getSelectionRects() {
     return []
   }
 
-  return getTextNodesInRange(range)
+  const textNodes = getTextNodesInRange(range)
+  const rawRects = textNodes
     .flatMap((textNode) => {
       const textRange = document.createRange()
       const startOffset = range.startContainer === textNode ? range.startOffset : 0
@@ -88,15 +89,19 @@ function getSelectionRects() {
       return Array.from(textRange.getClientRects())
     })
     .filter((rect) => rect.width > 2 && rect.height > 2)
-    .slice(0, 40)
-    .map((rect, index) => ({
-      height: Math.ceil(rect.height),
-      id: `selection-line-${index}`,
-      left: Math.round(rect.left),
-      rotate: index % 2 === 0 ? -0.35 : 0.28,
-      top: Math.round(rect.top),
-      width: Math.ceil(rect.width),
-    }))
+
+  if (rawRects.length > 40) {
+    return null
+  }
+
+  return rawRects.map((rect, index) => ({
+    height: Math.ceil(rect.height),
+    id: `selection-line-${index}`,
+    left: Math.round(rect.left),
+    rotate: index % 2 === 0 ? -0.35 : 0.28,
+    top: Math.round(rect.top),
+    width: Math.ceil(rect.width),
+  }))
 }
 
 function areRectsEqual(currentRects: BrushRect[], nextRects: BrushRect[]) {
@@ -123,6 +128,12 @@ export function SelectionHighlight() {
       window.cancelAnimationFrame(frame)
       frame = window.requestAnimationFrame(() => {
         const nextRects = getSelectionRects()
+        if (nextRects === null) {
+          document.documentElement.classList.remove('selection-brush-enabled')
+          setRects((currentRects) => (currentRects.length === 0 ? currentRects : []))
+          return
+        }
+        document.documentElement.classList.add('selection-brush-enabled')
         setRects((currentRects) =>
           areRectsEqual(currentRects, nextRects) ? currentRects : nextRects,
         )

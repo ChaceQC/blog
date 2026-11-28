@@ -25,39 +25,48 @@ body::before {
     linear-gradient(
       105deg,
       transparent 0 45%,
-      rgba(61, 104, 150, 0.12) 46%,
+      rgba(61, 104, 150, 0.09) 46%,
       transparent 48% 100%
     ),
     linear-gradient(
       105deg,
       transparent 0 60%,
-      rgba(61, 104, 150, 0.08) 61%,
+      rgba(61, 104, 150, 0.06) 61%,
       transparent 63% 100%
     );
   background-size:
     168px 256px,
     235px 310px;
-  opacity: 0.56;
-  animation: rain-drift 18s linear infinite;
+  opacity: 0;
+  transition: opacity 280ms ease;
+}
+
+body.public-home-mode::before {
+  opacity: 0.42;
 }
 
 body.admin-mode::before {
-  animation: none;
   opacity: 0;
 }
 
-@keyframes rain-drift {
-  from {
-    background-position:
-      0 0,
-      0 0;
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 100% 50%;
   }
 
-  to {
-    background-position:
-      168px 256px,
-      235px 310px;
+  100% {
+    background-position: 0 50%;
   }
+}
+
+@keyframes icon-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.icon-spin {
+  animation: icon-spin 900ms linear infinite;
 }
 
 @keyframes soft-rise {

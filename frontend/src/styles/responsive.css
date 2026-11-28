@@ -14,8 +14,9 @@
   }
 
   .site-header {
-    display: grid;
-    width: min(calc(100% - 48px), 720px);
+    display: flex;
+    width: fit-content;
+    max-width: calc(100% - 32px);
   }
 
   .admin-shell {
@@ -168,23 +169,27 @@
 
 @media (max-width: 640px) {
   .public-shell {
-    width: min(100%, 520px);
-    padding-inline: 24px;
-    padding-bottom: 136px;
+    width: min(100%, 560px);
+    padding-inline: 20px;
+    padding-bottom: 72px;
   }
 
   .site-header {
     top: 10px;
-    width: min(calc(100% - 48px), 520px);
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: start;
-    gap: 8px;
-    padding: 8px;
+    width: fit-content;
+    max-width: calc(100% - 24px);
+    justify-content: center;
+    gap: 6px;
+    padding: 5px 6px;
+  }
+
+  .brand-name {
+    display: none;
   }
 
   .public-shell__notice {
-    top: 118px;
-    width: min(calc(100% - 48px), 520px);
+    top: 68px;
+    width: min(calc(100% - 32px), 520px);
     text-align: center;
   }
 
@@ -194,34 +199,49 @@
   }
 
   .brand {
-    padding-right: 0;
+    min-height: 36px;
+    padding: 0;
   }
 
   .site-header nav {
-    display: grid;
-    width: 100%;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 2px;
     min-width: 0;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    overflow: visible;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .site-header nav::-webkit-scrollbar {
+    display: none;
   }
 
   .site-header nav a {
+    flex: 0 0 auto;
+    min-height: 36px;
     justify-content: center;
-    min-width: 0;
-    padding: 0 6px;
-    font-size: 0.82rem;
+    padding: 0 9px;
+    font-size: 0.84rem;
+    white-space: nowrap;
   }
 
   .page-flow {
-    gap: 44px;
-    padding: 124px 0 40px;
+    gap: 40px;
+    padding: 84px 0 40px;
+  }
+
+  .hero-section {
+    min-height: auto;
+    padding-top: 12px;
   }
 
   .hero-section h1 {
-    font-size: 1.82rem;
+    font-size: 1.58rem;
   }
 
   .site-grid,
+  .friend-link-grid,
+  .public-skeleton-list--card,
   .metric-grid,
   .gateway-list,
   .settings-grid,
@@ -229,6 +249,24 @@
   .social-link-editor,
   .public-application-form {
     grid-template-columns: 1fr;
+  }
+
+  .public-skeleton-item--post {
+    grid-template-columns: 1fr;
+  }
+
+  .public-inline-search {
+    width: 100%;
+  }
+
+  .site-exchange-card__row {
+    grid-template-columns: 38px minmax(0, 1fr) auto;
+    font-size: 0.82rem;
+  }
+
+  .file-download-row {
+    flex-direction: row;
+    align-items: center;
   }
 
   .writing-orbit__track {
@@ -283,7 +321,8 @@
     column-gap: 14px;
     row-gap: 10px;
     min-height: 0;
-    padding: 20px 0;
+    margin: 0 -8px;
+    padding: 20px 8px;
   }
 
   .post-row__index {
@@ -427,12 +466,13 @@
   }
 
   .site-header {
-    width: calc(100% - 36px);
+    max-width: calc(100% - 20px);
+    gap: 4px;
   }
 
   .site-header nav a {
     gap: 4px;
-    padding: 0 4px;
-    font-size: 0.78rem;
+    padding: 0 7px;
+    font-size: 0.8rem;
   }
 }
