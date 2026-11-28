@@ -59,7 +59,7 @@ async def login(
     try:
         login_payload = await encryption_manager.decrypt_login_capsule(
             session_id=session_id,
-            esid=encryption_sid_from_request(request),
+            esid=encryption_sid_from_request(request, session_id=session_id),
             esid_salt_id=encryption_esid_salt_id_from_request(request),
             payload=payload,
             method=request.method,

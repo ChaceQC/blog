@@ -23,7 +23,11 @@ from app.core.encryption import (
     EncryptionProfile,
     decrypt_json_payload_with_key_material,
 )
-from app.core.encryption_sid import ESID_COOKIE_NAME, create_encryption_sid
+from app.core.encryption_sid import (
+    ESID_COOKIE_NAME,
+    create_encryption_sid,
+    encryption_sid_cookie_name,
+)
 from app.core.login_capsule import derive_login_capsule_keys
 from app.main import app
 from app.schemas.encryption import BrowserPublicKey
@@ -961,6 +965,121 @@ def test_admin_encryption_session_rejects_active_session_overflow() -> None:
     }
 
 
+def test_concurrent_session_esid_cookies_do_not_overwrite_each_other() -> None:
+    first_private_key = ec.generate_private_key(ec.SECP256R1())
+    second_private_key = ec.generate_private_key(ec.SECP256R1())
+    client = TestClient(app)
+    encryption_repository = FakeEncryptionSessionRepository()
+    salt_leases = SaltLeaseService(store=InMemorySaltLeaseStore())
+    encryption_manager = EncryptionSessionManager(
+        repository=encryption_repository,
+        settings=get_settings(),
+        salt_leases=salt_leases,
+    )
+    app.dependency_overrides[get_encryption_session_manager] = lambda: (
+        encryption_manager
+    )
+    app.dependency_overrides[get_log_service] = lambda: FakeLogService()
+    app.dependency_overrides[get_rate_limit_service] = lambda: RateLimitService()
+
+    try:
+        first_session_response = client.post(
+            "/api/admin/encryption/sessions",
+            json={
+                "client_public_key": _export_public_key(
+                    first_private_key.public_key(),
+                ),
+            },
+        )
+        second_session_response = client.post(
+            "/api/admin/encryption/sessions",
+            json={
+                "client_public_key": _export_public_key(
+                    second_private_key.public_key(),
+                ),
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert first_session_response.status_code == 200
+    assert second_session_response.status_code == 200
+    first_session = first_session_response.json()
+    second_session = second_session_response.json()
+    first_shared_key = first_private_key.exchange(
+        ec.ECDH(),
+        _load_public_key(first_session["server_public_key"]),
+    )
+    second_shared_key = second_private_key.exchange(
+        ec.ECDH(),
+        _load_public_key(second_session["server_public_key"]),
+    )
+    first_esid_salt = _set_esid_cookie(
+        client,
+        session_id=first_session["session_id"],
+        scope="admin",
+        key_material=first_shared_key,
+        context_seed=_session_context_seed(first_session),
+        expires_at=_parse_api_datetime(first_session["expires_at"]),
+        salt_leases=salt_leases,
+        scoped_cookie_name=True,
+    )
+    second_esid_salt = _set_esid_cookie(
+        client,
+        session_id=second_session["session_id"],
+        scope="admin",
+        key_material=second_shared_key,
+        context_seed=_session_context_seed(second_session),
+        expires_at=_parse_api_datetime(second_session["expires_at"]),
+        salt_leases=salt_leases,
+        scoped_cookie_name=True,
+    )
+    first_response_salt = _issue_salt(
+        salt_leases,
+        session_id=first_session["session_id"],
+        scope="admin",
+        purpose="response",
+        profile=EncryptionProfile.SENSITIVE,
+    )
+    second_response_salt = _issue_salt(
+        salt_leases,
+        session_id=second_session["session_id"],
+        scope="admin",
+        purpose="response",
+        profile=EncryptionProfile.SENSITIVE,
+    )
+    client.cookies.set("blog_admin_refresh", "r" * 32, path="/api/admin")
+
+    app.dependency_overrides[get_auth_service] = lambda: FakeRefreshAuthService()
+    app.dependency_overrides[get_encryption_session_manager] = lambda: (
+        encryption_manager
+    )
+    try:
+        first_response = client.post(
+            "/api/admin/auth/refresh",
+            headers={
+                "X-Encryption-Session": first_session["session_id"],
+                "X-Encryption-Esid-Salt": first_esid_salt.lease_id,
+                "X-Encryption-Response-Salt": first_response_salt.lease_id,
+            },
+            json={},
+        )
+        second_response = client.post(
+            "/api/admin/auth/refresh",
+            headers={
+                "X-Encryption-Session": second_session["session_id"],
+                "X-Encryption-Esid-Salt": second_esid_salt.lease_id,
+                "X-Encryption-Response-Salt": second_response_salt.lease_id,
+            },
+            json={},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 200
+
+
 def _make_login_capsule(
     *,
     session_payload: dict[str, object],
@@ -1095,6 +1214,7 @@ def _set_esid_cookie(
     expires_at: datetime,
     salt_leases: SaltLeaseService,
     suffix: str = "",
+    scoped_cookie_name: bool = False,
 ) -> object:
     salt_lease = _issue_salt(
         salt_leases,
@@ -1110,7 +1230,12 @@ def _set_esid_cookie(
         context_seed=context_seed,
         expires_at=expires_at,
     )
-    client.cookies.set(ESID_COOKIE_NAME, f"{esid}{suffix}", path="/api")
+    cookie_name = (
+        encryption_sid_cookie_name(session_id)
+        if scoped_cookie_name
+        else ESID_COOKIE_NAME
+    )
+    client.cookies.set(cookie_name, f"{esid}{suffix}", path="/api")
     return salt_lease
 
 

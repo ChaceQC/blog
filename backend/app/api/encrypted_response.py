@@ -2,7 +2,7 @@ from fastapi import HTTPException, Request, status
 from pydantic import BaseModel
 
 from app.core.encryption import EncryptionProfile
-from app.core.encryption_sid import ESID_COOKIE_NAME
+from app.core.encryption_sid import ESID_COOKIE_NAME, encryption_sid_cookie_name
 from app.schemas.encryption import (
     ENCRYPTION_SALT_ID_MAX_LENGTH,
     ENCRYPTION_SESSION_ID_MAX_LENGTH,
@@ -93,7 +93,7 @@ async def prepare_encrypted_response(
         try:
             await manager.validate_session(
                 session_id=session_id,
-                esid=encryption_sid_from_request(request),
+                esid=encryption_sid_from_request(request, session_id=session_id),
                 esid_salt_id=encryption_esid_salt_id_from_request(request),
                 scope=scope,
                 profile=profile,
@@ -149,7 +149,7 @@ async def decrypt_encrypted_request(
     try:
         decrypted = await manager.decrypt_request(
             session_id=session_id,
-            esid=encryption_sid_from_request(request),
+            esid=encryption_sid_from_request(request, session_id=session_id),
             esid_salt_id=encryption_esid_salt_id_from_request(request),
             scope=scope,
             profile=profile,
@@ -170,7 +170,22 @@ async def decrypt_encrypted_request(
     return decrypted
 
 
-def encryption_sid_from_request(request: Request) -> str | None:
+def encryption_sid_from_request(
+    request: Request,
+    *,
+    session_id: str | None = None,
+) -> str | None:
+    resolved_session_id = (
+        session_id
+        if session_id is not None
+        else request.headers.get("x-encryption-session")
+    )
+    if resolved_session_id:
+        scoped_esid = request.cookies.get(
+            encryption_sid_cookie_name(resolved_session_id),
+        )
+        if scoped_esid is not None:
+            return scoped_esid
     return request.cookies.get(ESID_COOKIE_NAME)
 
 

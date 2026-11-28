@@ -11,8 +11,10 @@ from app.core.encryption import (
     encrypt_json_payload,
 )
 from app.core.encryption_sid import (
+    ESID_COOKIE_NAME,
     EncryptionSidError,
     create_encryption_sid,
+    encryption_sid_cookie_name,
     validate_encryption_sid,
 )
 
@@ -197,6 +199,16 @@ def test_esid_rejects_expired_token() -> None:
             key_material=b"k" * 32,
             context_seed=TEST_CONTEXT_SEED,
         )
+
+
+def test_esid_cookie_name_is_deterministic_per_session() -> None:
+    first = encryption_sid_cookie_name("session-1")
+    second = encryption_sid_cookie_name("session-2")
+
+    assert first == encryption_sid_cookie_name("session-1")
+    assert first.startswith(f"{ESID_COOKIE_NAME}_")
+    assert len(first) == len(ESID_COOKIE_NAME) + 1 + 16
+    assert first != second
 
 
 def _base64url_decode(value: str) -> bytes:

@@ -51,6 +51,7 @@ export type EncryptionSession = {
   profiles: EncryptionProfile[]
   expiresAt: number
   esid?: string
+  esidCookieName?: string
   esidCookieWritten?: boolean
   loginChallenge?: LoginChallenge | null
   saltSocket?: SaltSocketClient
