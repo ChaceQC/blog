@@ -23,7 +23,10 @@ from playwright.sync_api import sync_playwright
 from websockets.sync.client import connect as ws_connect
 
 from app.core.crypto_context import ContextOpcode, binary_context
-from app.core.encryption_sid import ESID_COOKIE_NAME, create_encryption_sid
+from app.core.encryption_sid import (
+    create_encryption_sid,
+    encryption_sid_cookie_name,
+)
 from app.core.login_capsule import LOGIN_CAPSULE_SCHEME, derive_login_capsule_keys
 
 EncryptionProfile = Literal["sensitive-v1", "content-v1"]
@@ -467,7 +470,7 @@ class RuntimeApiClient:
         )
         cookie_path = f"/api/{session.scope}"
         self.client.cookies.set(
-            ESID_COOKIE_NAME,
+            encryption_sid_cookie_name(session.id),
             esid,
             domain=httpx.URL(self.base_url).host,
             path=cookie_path,

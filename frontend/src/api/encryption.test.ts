@@ -10,6 +10,7 @@ type MockSaltSocketInstance = EventTarget & {
 }
 
 let restoreDocumentCookie: (() => void) | undefined
+let restoreWindowListeners: (() => void) | undefined
 const saltSessionScopes = new Map<string, 'admin' | 'public'>()
 let saltWebSocketInstances: MockSaltSocketInstance[] = []
 let saltWebSocketRespondToPing = true
@@ -27,11 +28,14 @@ describe('getEncryptionSession', () => {
     saltWebSocketCloseAfterSaltRequests = null
     saltWebSocketSaltRequestCount = 0
     vi.useFakeTimers()
+    restoreWindowListeners = trackWindowListeners()
     stubBrowserCrypto()
     stubSaltWebSocket()
   })
 
   afterEach(() => {
+    restoreWindowListeners?.()
+    restoreWindowListeners = undefined
     restoreDocumentCookie?.()
     restoreDocumentCookie = undefined
     vi.useRealTimers()
@@ -523,7 +527,112 @@ describe('getEncryptionSession', () => {
     )
     expect(saltWebSocketInstances).toHaveLength(2)
   })
+
+  it('uses distinct esid cookie names per session and clears replaced cookies', async () => {
+    vi.setSystemTime(new Date('2026-06-23T00:00:00Z'))
+    window.history.replaceState({}, '', '/')
+    const cookieWrites = captureCookieWrites()
+    let sessionCounter = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() => {
+        sessionCounter += 1
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              session_id: `public-session-${sessionCounter}`,
+              scope: 'public',
+              server_public_key: {
+                kty: 'EC',
+                crv: 'P-256',
+                x: 'server-x',
+                y: 'server-y',
+              },
+              context_seed: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+              profiles: ['content-v1'],
+              expires_at: '2099-01-01T00:00:00Z',
+            }),
+            {
+              status: 200,
+              headers: {
+                'Content-Type': 'application/json',
+              },
+            },
+          ),
+        )
+      }),
+    )
+
+    const {
+      createEncryptionRequestHeaders,
+      createFreshEncryptionSession,
+      getEncryptionSession,
+    } = await import('./encryption.ts')
+
+    const firstSession = await getEncryptionSession('content-v1', 'public')
+    await createEncryptionRequestHeaders(firstSession, 'content-v1')
+    const secondSession = await createFreshEncryptionSession('public')
+    await createEncryptionRequestHeaders(secondSession, 'content-v1')
+
+    expect(cookieWrites).toHaveLength(3)
+    const firstCookieName = readCookieName(cookieWrites[0] ?? '')
+    const clearedCookieName = readCookieName(cookieWrites[1] ?? '')
+    const secondCookieName = readCookieName(cookieWrites[2] ?? '')
+
+    expect(firstCookieName).toMatch(/^esid_[0-9a-f]{16}$/)
+    expect(secondCookieName).toMatch(/^esid_[0-9a-f]{16}$/)
+    expect(firstCookieName).toBe(await expectedEsidCookieName('public-session-1'))
+    expect(secondCookieName).toBe(await expectedEsidCookieName('public-session-2'))
+    expect(firstCookieName).not.toBe(secondCookieName)
+    expect(clearedCookieName).toBe(firstCookieName)
+    expect(cookieWrites[1]).toContain('Max-Age=0')
+    expect(cookieWrites[1]).toContain('Path=/api/public')
+  })
+
+  it('clears active session esid cookies on non-persisted pagehide', async () => {
+    vi.setSystemTime(new Date('2026-06-23T00:00:00Z'))
+    window.history.replaceState({}, '', '/')
+    const cookieWrites = captureCookieWrites()
+    vi.stubGlobal('fetch', sessionFetchMock('public-session', 'public'))
+
+    const { createEncryptionRequestHeaders, getEncryptionSession } = await import(
+      './encryption.ts'
+    )
+
+    const session = await getEncryptionSession('content-v1', 'public')
+    await createEncryptionRequestHeaders(session, 'content-v1')
+    const cookieName = readCookieName(cookieWrites[0] ?? '')
+
+    const pageHideEvent = new Event('pagehide') as PageTransitionEvent
+    Object.defineProperty(pageHideEvent, 'persisted', { value: false })
+    window.dispatchEvent(pageHideEvent)
+
+    expect(cookieWrites).toHaveLength(2)
+    expect(readCookieName(cookieWrites[1] ?? '')).toBe(cookieName)
+    expect(cookieWrites[1]).toContain('Max-Age=0')
+  })
 })
+
+function trackWindowListeners(): () => void {
+  const registered: Array<{
+    type: string
+    listener: EventListenerOrEventListenerObject
+    options?: boolean | AddEventListenerOptions
+  }> = []
+  const originalAddEventListener = window.addEventListener.bind(window)
+  const spy = vi
+    .spyOn(window, 'addEventListener')
+    .mockImplementation((type, listener, options) => {
+      registered.push({ type, listener, options })
+      originalAddEventListener(type, listener, options)
+    })
+  return () => {
+    spy.mockRestore()
+    for (const entry of registered) {
+      window.removeEventListener(entry.type, entry.listener, entry.options)
+    }
+  }
+}
 
 function captureCookieWrites(): string[] {
   const writes: string[] = []
@@ -560,6 +669,38 @@ function encryptedEnvelope(saltId: string) {
 
 const ESID_COOKIE_SIZE_LIMIT = 512
 
+async function expectedEsidCookieName(sessionId: string): Promise<string> {
+  const digest = new Uint8Array(
+    deterministicTestSha256(toArrayBuffer(new TextEncoder().encode(sessionId))),
+  )
+  const hex = Array.from(digest.slice(0, 8), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')
+  return `esid_${hex}`
+}
+
+function deterministicTestSha256(buffer: ArrayBuffer): ArrayBuffer {
+  const bytes = new Uint8Array(buffer)
+  const output = new Uint8Array(32)
+  let h1 = 0x811c9dc5
+  let h2 = 0x9e3779b9
+  for (let index = 0; index < bytes.length; index += 1) {
+    const value = bytes[index] ?? 0
+    h1 = Math.imul(h1 ^ value, 0x01000193) >>> 0
+    h2 = Math.imul(h2 ^ (value + index + 1), 0x85ebca6b) >>> 0
+  }
+  for (let index = 0; index < output.length; index += 1) {
+    h1 = Math.imul(h1 ^ (index + 0x55), 0x01000193) >>> 0
+    h2 = Math.imul(h2 ^ h1, 0x27d4eb2d) >>> 0
+    output[index] = (h1 ^ (h2 >>> 16)) & 0xff
+  }
+  return output.buffer
+}
+
+function readCookieName(cookieWrite: string): string {
+  return cookieWrite.split(';')[0]?.split('=')[0] ?? ''
+}
+
 function readCookieValue(cookieWrite: string): string {
   const value = cookieWrite.split(';')[0]?.split('=').slice(1).join('=') ?? ''
   return decodeURIComponent(value)
@@ -579,7 +720,9 @@ function stubBrowserCrypto(): void {
       }),
       deriveBits: vi.fn().mockResolvedValue(sharedSecret.buffer),
       deriveKey: vi.fn().mockResolvedValue({} as CryptoKey),
-      digest: vi.fn().mockResolvedValue(new Uint8Array(32).buffer),
+      digest: vi.fn().mockImplementation((_: AlgorithmIdentifier, data: BufferSource) => {
+        return Promise.resolve(deterministicTestSha256(toArrayBuffer(data)))
+      }),
       encrypt: vi.fn().mockImplementation((_: AesGcmParams, __, data) => {
         return Promise.resolve(toArrayBuffer(data))
       }),

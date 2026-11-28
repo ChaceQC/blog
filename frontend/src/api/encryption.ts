@@ -1,5 +1,5 @@
 import { API_BASE_URL } from './config.ts'
-import { base64urlDecode } from './encryptionCore.ts'
+import { base64urlDecode, encoder } from './encryptionCore.ts'
 import { parseApiTime } from '../utils/datetime.ts'
 
 export type {
@@ -39,10 +39,12 @@ type EncryptionSessionResponse = {
 }
 
 const ESID_COOKIE_NAME = 'esid'
+const ESID_COOKIE_SUFFIX_HEX_LENGTH = 16
 
 const activeSessions = new Map<EncryptionScope, EncryptionSession>()
 const pendingSessions = new Map<EncryptionScope, Promise<EncryptionSession>>()
 const responseSaltRegistry = new Map<string, EncryptionSaltLease>()
+let pageHideCleanupRegistered = false
 
 export async function getEncryptionSession(
   profile: EncryptionProfile,
@@ -237,6 +239,9 @@ async function ensureEncryptionSidCookie(session: EncryptionSession): Promise<vo
     const { createEncryptionSid } = await import('./encryptionEsid.ts')
     session.esid = await createEncryptionSid(session)
   }
+  if (!session.esidCookieName) {
+    session.esidCookieName = await esidCookieName(session.id)
+  }
   if (session.esidCookieWritten) {
     return
   }
@@ -244,7 +249,7 @@ async function ensureEncryptionSidCookie(session: EncryptionSession): Promise<vo
   const secure = window.location.protocol === 'https:' ? 'Secure' : ''
   const cookiePath = esidCookiePath(session.scope)
   document.cookie = [
-    `${ESID_COOKIE_NAME}=${encodeURIComponent(session.esid)}`,
+    `${session.esidCookieName}=${encodeURIComponent(session.esid)}`,
     `Path=${cookiePath}`,
     `Max-Age=${maxAge}`,
     'SameSite=Lax',
@@ -253,6 +258,7 @@ async function ensureEncryptionSidCookie(session: EncryptionSession): Promise<vo
     .filter(Boolean)
     .join('; ')
   session.esidCookieWritten = true
+  registerPageHideCleanup()
 }
 
 async function takeSaltLease(
@@ -335,12 +341,58 @@ function cleanupExpiredResponseSalts(): void {
 
 function disposeEncryptionSession(session: EncryptionSession): void {
   session.saltSocket?.close()
+  clearEncryptionSidCookie(session)
   const prefix = `${session.id}:`
   for (const key of responseSaltRegistry.keys()) {
     if (key.startsWith(prefix)) {
       responseSaltRegistry.delete(key)
     }
   }
+}
+
+function clearEncryptionSidCookie(session: EncryptionSession): void {
+  if (!session.esidCookieWritten || !session.esidCookieName) {
+    return
+  }
+  const secure = window.location.protocol === 'https:' ? 'Secure' : ''
+  const cookiePath = esidCookiePath(session.scope)
+  document.cookie = [
+    `${session.esidCookieName}=`,
+    `Path=${cookiePath}`,
+    'Max-Age=0',
+    'SameSite=Lax',
+    secure,
+  ]
+    .filter(Boolean)
+    .join('; ')
+  session.esidCookieWritten = false
+}
+
+function registerPageHideCleanup(): void {
+  if (pageHideCleanupRegistered || typeof window === 'undefined') {
+    return
+  }
+  pageHideCleanupRegistered = true
+  window.addEventListener('pagehide', (event) => {
+    if (event.persisted) {
+      return
+    }
+    for (const session of activeSessions.values()) {
+      disposeEncryptionSession(session)
+    }
+    activeSessions.clear()
+  })
+}
+
+async function esidCookieName(sessionId: string): Promise<string> {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', encoder.encode(sessionId)),
+  )
+  const hex = Array.from(
+    digest.slice(0, ESID_COOKIE_SUFFIX_HEX_LENGTH / 2),
+    (byte) => byte.toString(16).padStart(2, '0'),
+  ).join('')
+  return `${ESID_COOKIE_NAME}_${hex}`
 }
 
 async function createSaltSocket(

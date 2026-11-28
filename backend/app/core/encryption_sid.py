@@ -1,3 +1,4 @@
+import hashlib
 import json
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from datetime import UTC, datetime
@@ -12,6 +13,7 @@ from app.core.crypto_context import ContextOpcode, binary_context
 from app.schemas.encryption import EncryptionSessionScope
 
 ESID_COOKIE_NAME = "esid"
+ESID_COOKIE_SUFFIX_HEX_LENGTH = 16
 ESID_MAX_LENGTH = 1024
 
 _VERSION = 1
@@ -28,6 +30,13 @@ _STREAM_LABELS = {
 
 class EncryptionSidError(Exception):
     pass
+
+
+def encryption_sid_cookie_name(session_id: str) -> str:
+    suffix = hashlib.sha256(session_id.encode("utf-8")).hexdigest()[
+        :ESID_COOKIE_SUFFIX_HEX_LENGTH
+    ]
+    return f"{ESID_COOKIE_NAME}_{suffix}"
 
 
 def create_encryption_sid(
