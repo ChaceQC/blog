@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 
 import { invalidateSiteProfileCaches } from '../../app/queryInvalidation.ts'
+import { useAdminFeedback } from '../../components/adminFeedbackContext.ts'
 import {
   listAdminSettings,
   SITE_PROFILE_SETTING_KEY,
@@ -29,6 +30,7 @@ export const settingSectionLabels = {
 
 export function useAdminSiteProfileEditor(session: AuthSession | null) {
   const queryClient = useQueryClient()
+  const { notify } = useAdminFeedback()
   const [draftForm, setDraftForm] = useState<SiteSettingForm | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [activeSection, setActiveSection] =
@@ -49,6 +51,10 @@ export function useAdminSiteProfileEditor(session: AuthSession | null) {
     [siteProfileSetting],
   )
   const form = draftForm ?? loadedForm
+  const hasUnsavedChanges = useMemo(
+    () => JSON.stringify(form) !== JSON.stringify(loadedForm),
+    [form, loadedForm],
+  )
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -69,9 +75,12 @@ export function useAdminSiteProfileEditor(session: AuthSession | null) {
       setDraftForm(null)
       void invalidateSiteProfileCaches(queryClient)
       setNotice('设置已保存')
+      notify('站点资料已保存', 'success')
     },
     onError: (error) => {
-      setNotice(error instanceof Error ? error.message : '保存失败')
+      const message = error instanceof Error ? error.message : '保存失败'
+      setNotice(message)
+      notify(message, 'error')
     },
   })
 
@@ -134,6 +143,7 @@ export function useAdminSiteProfileEditor(session: AuthSession | null) {
     activeSection,
     addSocialLink,
     form,
+    hasUnsavedChanges,
     isError: settingsQuery.isError,
     isLoading: settingsQuery.isLoading,
     notice,

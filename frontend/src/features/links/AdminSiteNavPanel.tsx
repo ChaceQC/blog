@@ -1,34 +1,59 @@
-import { ExternalLink, Navigation, Save, Trash2 } from 'lucide-react'
+import {
+  ExternalLink,
+  FolderCog,
+  Navigation,
+  Save,
+  Search,
+  Trash2,
+} from 'lucide-react'
+import { useState } from 'react'
 
+import { AdminModal } from '../../components/AdminModal.tsx'
+import { useAdminFeedback } from '../../components/adminFeedbackContext.ts'
 import { ListPager } from '../../components/ListPager.tsx'
+import { StatusBadge } from '../../components/StatusBadge.tsx'
 import { parseOptionalId } from '../../utils/formText.ts'
 import { safePreviewHref } from '../../utils/urls.ts'
+import { useAuth } from '../auth/useAuth.ts'
 import { AdminSiteNavGroupsPanel } from './AdminSiteNavGroupsPanel.tsx'
 import { useAdminSiteNavEditor } from './useAdminSiteNavEditor.ts'
-import { useAuth } from '../auth/useAuth.ts'
 
 import type {
   AdminSiteNavGroup,
+  AdminSiteNavItem,
   AdminSiteNavOpenTarget,
   AdminSiteNavVisibility,
 } from './types.ts'
 
+const visibilityLabels: Record<AdminSiteNavVisibility, string> = {
+  public: '公开',
+  hidden: '隐藏',
+  private: '后台可见',
+}
+
 export function AdminSiteNavPanel() {
   const { session } = useAuth()
+  const { confirm } = useAdminFeedback()
+  const [isGroupsModalOpen, setGroupsModalOpen] = useState(false)
   const editor = useAdminSiteNavEditor(session)
   const {
+    deleteSiteMutation,
+    filteredSites,
+    groupFilterId,
     groups,
     groupsQuery,
+    hasUnsavedChanges,
     isCreatingSite,
     listPageSize,
     safeListPage,
-    deleteSiteMutation,
     saveSiteMutation,
+    searchQuery,
     selectSite,
     selectedSite,
+    setGroupFilterId,
     setListPage,
+    setSearchQuery,
     siteForm,
-    siteNotice,
     sites,
     sitesQuery,
     startCreatingSite,
@@ -36,67 +61,174 @@ export function AdminSiteNavPanel() {
     visibleSites,
   } = editor
 
+  async function confirmDiscardIfNeeded(): Promise<boolean> {
+    if (!hasUnsavedChanges) {
+      return true
+    }
+    return confirm({
+      title: '放弃未保存的导航修改？',
+      description: '切换导航条目后，当前未保存的修改将会丢失。',
+      confirmLabel: '放弃修改',
+      cancelLabel: '继续编辑',
+      tone: 'danger',
+    })
+  }
+
+  async function handleSelectSite(site: AdminSiteNavItem) {
+    if (site.id === selectedSite?.id && !isCreatingSite) {
+      return
+    }
+    if (!(await confirmDiscardIfNeeded())) {
+      return
+    }
+    selectSite(site)
+  }
+
+  async function handleStartCreatingSite() {
+    if (isCreatingSite && !hasUnsavedChanges) {
+      return
+    }
+    if (!(await confirmDiscardIfNeeded())) {
+      return
+    }
+    startCreatingSite()
+  }
+
+  async function handleDeleteSite() {
+    if (!selectedSite) {
+      return
+    }
+    const ok = await confirm({
+      title: `删除导航「${selectedSite.title}」？`,
+      description: '删除后该导航条目将从前台导航页移除。',
+      confirmLabel: '确认删除',
+      cancelLabel: '取消',
+      tone: 'danger',
+    })
+    if (ok) {
+      deleteSiteMutation.mutate()
+    }
+  }
+
   return (
     <>
-      <div className="admin-list-column">
-        <section className="admin-panel admin-panel--list">
-          <div className="section-heading">
-            <span>导航条目</span>
-            <small>{sitesQuery.isLoading ? '加载中' : `共 ${sites.length} 条`}</small>
+      <section className="admin-panel admin-panel--list">
+        <div className="section-heading">
+          <span>导航条目</span>
+          <div className="section-heading__actions">
             <button
-              className="text-button text-button--muted"
-              onClick={startCreatingSite}
+              className="text-button text-button--ghost text-button--sm"
+              onClick={() => setGroupsModalOpen(true)}
+              type="button"
+            >
+              <FolderCog size={14} strokeWidth={1.8} aria-hidden="true" />
+              分组 ({groups.length})
+            </button>
+            <button
+              className="text-button text-button--secondary text-button--sm"
+              onClick={() => void handleStartCreatingSite()}
               type="button"
             >
               <Navigation size={14} strokeWidth={1.8} aria-hidden="true" />
               新建导航
             </button>
           </div>
-          {sitesQuery.isError ? <p className="form-error">导航条目加载失败</p> : null}
-          <div className="content-list">
-            {visibleSites.map((site) => (
+        </div>
+
+        <label className="admin-search">
+          <Search size={16} strokeWidth={1.8} aria-hidden="true" />
+          <input
+            onChange={(event) => setSearchQuery(event.target.value)}
+            placeholder="搜索标题、网址或分组"
+            value={searchQuery}
+          />
+        </label>
+
+        {groups.length > 0 ? (
+          <div className="admin-filter-chips" role="tablist" aria-label="按分组筛选导航">
+            <button
+              aria-selected={groupFilterId === 'all'}
+              className={
+                groupFilterId === 'all' ? 'admin-chip active' : 'admin-chip'
+              }
+              onClick={() => setGroupFilterId('all')}
+              role="tab"
+              type="button"
+            >
+              全部
+            </button>
+            {groups.map((group) => (
               <button
+                aria-selected={groupFilterId === group.id}
                 className={
-                  site.id === selectedSite?.id ? 'content-row active' : 'content-row'
+                  groupFilterId === group.id ? 'admin-chip active' : 'admin-chip'
                 }
-                key={site.id}
-                onClick={() => selectSite(site)}
+                key={group.id}
+                onClick={() => setGroupFilterId(group.id)}
+                role="tab"
                 type="button"
               >
-                <span>
-                  <strong>{site.title}</strong>
-                  <small>{site.description ?? site.url}</small>
-                  <small>{site.group_name ?? '未分组'}</small>
-                </span>
-                <small>{site.open_target === 'blank' ? '新标签' : '当前页'}</small>
+                {group.name}
               </button>
             ))}
           </div>
-          <ListPager
-            page={safeListPage}
-            pageSize={listPageSize}
-            totalItems={sites.length}
-            isLoading={sitesQuery.isLoading}
-            variant="admin"
-            onPageChange={setListPage}
-          />
-          {!sitesQuery.isLoading && sites.length === 0 ? (
-            <p className="empty-state">还没有导航条目。</p>
-          ) : null}
-        </section>
+        ) : null}
 
-        <section className="admin-panel admin-panel--groups">
-          <AdminSiteNavGroupsPanel
-            groups={groups}
-            isLoading={groupsQuery.isLoading}
-          />
-        </section>
-      </div>
+        {sitesQuery.isError ? (
+          <p className="form-error">导航条目加载失败</p>
+        ) : null}
+        <div className="content-list">
+          {visibleSites.map((site) => (
+            <button
+              className={
+                !isCreatingSite && site.id === selectedSite?.id
+                  ? 'content-row active'
+                  : 'content-row'
+              }
+              key={site.id}
+              onClick={() => void handleSelectSite(site)}
+              type="button"
+            >
+              <span>
+                <strong>{site.title}</strong>
+                <small>{site.description ?? site.url}</small>
+                <small>{site.group_name ?? '未分组'}</small>
+              </span>
+              <StatusBadge tone={site.visibility}>
+                {visibilityLabels[site.visibility]}
+              </StatusBadge>
+            </button>
+          ))}
+        </div>
+        <ListPager
+          page={safeListPage}
+          pageSize={listPageSize}
+          totalItems={filteredSites.length}
+          isLoading={sitesQuery.isLoading}
+          variant="admin"
+          onPageChange={setListPage}
+        />
+        {!sitesQuery.isLoading && filteredSites.length === 0 ? (
+          <p className="empty-state">
+            {sites.length === 0
+              ? '还没有导航条目。'
+              : '没有符合当前筛选条件的导航条目。'}
+          </p>
+        ) : null}
+      </section>
 
       <section className="admin-panel admin-panel--editor">
-        <div className="section-heading">
-          <span>{isCreatingSite ? '新建导航' : '导航编辑'}</span>
-          <small>{siteNotice ?? groupLabel(siteForm.groupId, groups) ?? '未分组'}</small>
+        <div className="section-heading section-heading--editor">
+          <div className="editor-status-bar">
+            <span>{isCreatingSite ? '新建导航' : '导航编辑'}</span>
+            <StatusBadge tone={siteForm.visibility}>
+              {visibilityLabels[siteForm.visibility]}
+            </StatusBadge>
+            {hasUnsavedChanges ? (
+              <span className="unsaved-pill">未保存修改</span>
+            ) : null}
+          </div>
+          <small>{groupLabel(siteForm.groupId, groups) ?? '未分组'}</small>
         </div>
         {selectedSite || isCreatingSite ? (
           <div className="admin-detail">
@@ -109,11 +241,19 @@ export function AdminSiteNavPanel() {
                 className="icon-button"
                 href={safePreviewHref(siteForm.url)}
                 aria-label="打开导航链接"
+                rel="noreferrer"
+                target="_blank"
               >
                 <ExternalLink size={17} strokeWidth={1.8} aria-hidden="true" />
               </a>
             </div>
-            <form className="content-form">
+            <form
+              className="content-form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                saveSiteMutation.mutate()
+              }}
+            >
               <label>
                 标题
                 <input
@@ -194,6 +334,7 @@ export function AdminSiteNavPanel() {
                     onChange={(event) =>
                       updateSiteForm('tagsText', event.target.value)
                     }
+                    placeholder="多个标签用逗号分隔"
                     value={siteForm.tagsText}
                   />
                 </label>
@@ -218,7 +359,7 @@ export function AdminSiteNavPanel() {
                   />
                 </label>
               </div>
-              <div className="form-actions">
+              <div className="form-actions form-actions--split">
                 <button
                   className="text-button"
                   disabled={
@@ -227,29 +368,22 @@ export function AdminSiteNavPanel() {
                     siteForm.title.trim() === '' ||
                     siteForm.url.trim() === ''
                   }
-                  onClick={() => saveSiteMutation.mutate()}
-                  type="button"
+                  type="submit"
                 >
-                  <Save size={17} strokeWidth={1.8} aria-hidden="true" />
+                  <Save size={16} strokeWidth={1.8} aria-hidden="true" />
                   {saveSiteMutation.isPending ? '保存中' : '保存导航'}
                 </button>
-                <button
-                  className="text-button text-button--danger"
-                  disabled={
-                    !selectedSite ||
-                    isCreatingSite ||
-                    deleteSiteMutation.isPending
-                  }
-                  onClick={() => {
-                    if (window.confirm('确定删除这个导航吗？')) {
-                      deleteSiteMutation.mutate()
-                    }
-                  }}
-                  type="button"
-                >
-                  <Trash2 size={17} strokeWidth={1.8} aria-hidden="true" />
-                  {deleteSiteMutation.isPending ? '删除中' : '删除'}
-                </button>
+                {selectedSite && !isCreatingSite ? (
+                  <button
+                    className="text-button text-button--danger"
+                    disabled={deleteSiteMutation.isPending}
+                    onClick={() => void handleDeleteSite()}
+                    type="button"
+                  >
+                    <Trash2 size={16} strokeWidth={1.8} aria-hidden="true" />
+                    {deleteSiteMutation.isPending ? '删除中' : '删除'}
+                  </button>
+                ) : null}
               </div>
             </form>
           </div>
@@ -257,9 +391,21 @@ export function AdminSiteNavPanel() {
           <p className="empty-state">没有选中的导航。</p>
         )}
       </section>
+
+      <AdminModal
+        className="admin-modal--detail"
+        description={`共 ${groups.length} 个导航分组`}
+        isOpen={isGroupsModalOpen}
+        onClose={() => setGroupsModalOpen(false)}
+        title="管理导航分组"
+      >
+        <AdminSiteNavGroupsPanel
+          groups={groups}
+          isLoading={groupsQuery.isLoading}
+        />
+      </AdminModal>
     </>
   )
-
 }
 
 function groupLabel(

@@ -41,6 +41,11 @@ body::before {
   animation: rain-drift 18s linear infinite;
 }
 
+body.admin-mode::before {
+  animation: none;
+  opacity: 0;
+}
+
 @keyframes rain-drift {
   from {
     background-position:

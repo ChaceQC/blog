@@ -30,7 +30,11 @@ export function ListPager({
   return (
     <div className={variant === 'admin' ? 'pagination-bar pagination-bar--compact' : 'pagination-bar'}>
       <button
-        className="text-button text-button--muted"
+        className={
+          variant === 'admin'
+            ? 'text-button text-button--ghost'
+            : 'text-button text-button--muted'
+        }
         disabled={!hasPreviousPage || isLoading}
         onClick={() => onPageChange(Math.max(0, page - 1))}
         type="button"
@@ -42,7 +46,11 @@ export function ListPager({
         第 {page + 1} / {totalPages} 页
       </span>
       <button
-        className="text-button text-button--muted"
+        className={
+          variant === 'admin'
+            ? 'text-button text-button--ghost'
+            : 'text-button text-button--muted'
+        }
         disabled={!hasNextPage || isLoading}
         onClick={() => onPageChange(Math.min(totalPages - 1, page + 1))}
         type="button"

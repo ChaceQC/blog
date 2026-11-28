@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 
 import { invalidatePageCaches } from '../../app/queryInvalidation.ts'
+import { useAdminFeedback } from '../../components/adminFeedbackContext.ts'
 import {
   createAdminPage,
   deleteAdminPage,
@@ -30,29 +31,51 @@ export const emptyPageForm: PageFormPayload = {
 }
 
 const emptyPages: AdminPageItem[] = []
-const LIST_PAGE_SIZE = 8
+const LIST_PAGE_SIZE = 10
 
 export function useAdminPageEditor(session: AuthSession | null) {
   const queryClient = useQueryClient()
+  const { notify } = useAdminFeedback()
   const [selectedId, setSelectedId] = useState<number | 'new'>('new')
   const [form, setForm] = useState<PageFormPayload>(emptyPageForm)
   const [notice, setNotice] = useState<string | null>(null)
   const [isPreviewOpen, setPreviewOpen] = useState(false)
   const [listPage, setListPage] = useState(0)
+  const [searchQuery, setSearchQuery] = useState('')
 
   const pagesQuery = useQuery({
     queryKey: ['admin-pages'],
     queryFn: listAdminPages,
   })
   const pages = pagesQuery.data?.items ?? emptyPages
+  const filteredPages = useMemo(() => {
+    const keyword = searchQuery.trim().toLowerCase()
+    if (!keyword) {
+      return pages
+    }
+    return pages.filter(
+      (page) =>
+        page.title.toLowerCase().includes(keyword) ||
+        page.slug.toLowerCase().includes(keyword),
+    )
+  }, [pages, searchQuery])
+
   const { safePage: safeListPage, visibleItems: visiblePages } = usePagedItems(
-    pages,
+    filteredPages,
     listPage,
     LIST_PAGE_SIZE,
   )
   const selectedPage = useMemo(
     () => pages.find((page) => page.id === selectedId) ?? null,
     [pages, selectedId],
+  )
+  const savedForm = useMemo(
+    () => (selectedPage ? pageToForm(selectedPage) : emptyPageForm),
+    [selectedPage],
+  )
+  const hasUnsavedChanges = useMemo(
+    () => JSON.stringify(form) !== JSON.stringify(savedForm),
+    [form, savedForm],
   )
 
   const saveMutation = useMutation({
@@ -72,9 +95,12 @@ export function useAdminPageEditor(session: AuthSession | null) {
       setSelectedId(page.id)
       setForm(pageToForm(page))
       setNotice('页面已保存')
+      notify('页面已保存', 'success')
     },
     onError: (error) => {
-      setNotice(error instanceof Error ? error.message : '保存失败')
+      const message = error instanceof Error ? error.message : '保存失败'
+      setNotice(message)
+      notify(message, 'error')
     },
   })
 
@@ -93,9 +119,12 @@ export function useAdminPageEditor(session: AuthSession | null) {
       void invalidatePageCaches(queryClient)
       startNewPage()
       setNotice('页面已删除')
+      notify('页面已删除', 'info')
     },
     onError: (error) => {
-      setNotice(error instanceof Error ? error.message : '删除失败')
+      const message = error instanceof Error ? error.message : '删除失败'
+      setNotice(message)
+      notify(message, 'error')
     },
   })
 
@@ -121,7 +150,10 @@ export function useAdminPageEditor(session: AuthSession | null) {
   }
 
   return {
+    deleteMutation,
+    filteredPages,
     form,
+    hasUnsavedChanges,
     isError: pagesQuery.isError,
     isLoading: pagesQuery.isLoading,
     isPreviewOpen,
@@ -129,15 +161,19 @@ export function useAdminPageEditor(session: AuthSession | null) {
     notice,
     pages,
     safeListPage,
-    deleteMutation,
     saveMutation,
+    searchQuery,
     selectedPage,
+    selectPage,
     setListPage,
     setPreviewOpen,
+    setSearchQuery: (value: string) => {
+      setSearchQuery(value)
+      setListPage(0)
+    },
     startNewPage,
     updateForm,
     visiblePages,
-    selectPage,
   }
 }
 

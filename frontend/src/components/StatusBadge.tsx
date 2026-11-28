@@ -1,4 +1,20 @@
-type StatusTone = 'draft' | 'published' | 'pending' | 'healthy' | 'rejected'
+export type StatusTone =
+  | 'draft'
+  | 'published'
+  | 'scheduled'
+  | 'archived'
+  | 'pending'
+  | 'healthy'
+  | 'rejected'
+  | 'spam'
+  | 'deleted'
+  | 'public'
+  | 'private'
+  | 'hidden'
+  | 'info'
+  | 'warning'
+  | 'danger'
+  | 'neutral'
 
 type StatusBadgeProps = {
   tone: StatusTone

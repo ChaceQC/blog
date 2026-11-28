@@ -114,6 +114,7 @@ export function AdminLogsPage() {
         isFetching={activeQuery.isFetching}
         isError={activeQuery.isError}
         onPageChange={setListPage}
+        onRefresh={() => void activeQuery.refetch()}
         onSelectKey={setSelectedKey}
         onSwitchTab={switchTab}
       />

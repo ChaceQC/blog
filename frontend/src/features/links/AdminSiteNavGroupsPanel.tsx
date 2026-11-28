@@ -3,6 +3,7 @@ import { FolderPlus, Save } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { invalidateSiteNavCaches } from '../../app/queryInvalidation.ts'
+import { useAdminFeedback } from '../../components/adminFeedbackContext.ts'
 import { emptyToNull } from '../../utils/formText.ts'
 import { createAdminSiteNavGroup, updateAdminSiteNavGroup } from './adminApi.ts'
 import { useAuth } from '../auth/useAuth.ts'
@@ -39,6 +40,7 @@ export function AdminSiteNavGroupsPanel({
   isLoading,
 }: AdminSiteNavGroupsPanelProps) {
   const { session } = useAuth()
+  const { notify } = useAdminFeedback()
   const queryClient = useQueryClient()
   const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null)
   const [draftForm, setDraftForm] = useState<SiteNavGroupForm | null>(null)
@@ -69,10 +71,14 @@ export function AdminSiteNavGroupsPanel({
       setSelectedGroupId(group.id)
       setDraftForm(null)
       void invalidateSiteNavCaches(queryClient)
-      setNotice(isCreating ? '分组已创建' : '分组已保存')
+      const message = isCreating ? '分组已创建' : '分组已保存'
+      setNotice(message)
+      notify(message, 'success')
     },
     onError: (error) => {
-      setNotice(error instanceof Error ? error.message : '分组保存失败')
+      const message = error instanceof Error ? error.message : '分组保存失败'
+      setNotice(message)
+      notify(message, 'error')
     },
   })
 
@@ -81,7 +87,7 @@ export function AdminSiteNavGroupsPanel({
       <div className="section-heading">
         <span>导航分组</span>
         <button
-          className="text-button text-button--muted"
+          className="text-button text-button--secondary text-button--sm"
           onClick={() => {
             setSelectedGroupId(null)
             setDraftForm(emptyGroupForm)

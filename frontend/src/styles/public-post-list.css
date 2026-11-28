@@ -237,7 +237,7 @@
   font-size: 0.84rem;
 }
 
-.pagination-bar--compact .text-button {
+.admin-shell .pagination-bar--compact .text-button {
   min-height: 32px;
   margin-top: 0;
   padding: 0 10px;

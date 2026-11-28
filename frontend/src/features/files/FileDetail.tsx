@@ -8,8 +8,9 @@ import {
   Trash2,
 } from 'lucide-react'
 
-import { adminFileDownloadUrl } from './adminApi.ts'
+import { useAdminFeedback } from '../../components/adminFeedbackContext.ts'
 import { formatChinaDateTime } from '../../utils/datetime.ts'
+import { adminFileDownloadUrl, adminFileThumbnailUrl } from './adminApi.ts'
 
 import type { AdminFileItem, AdminFileTemporaryUrlResponse } from './types.ts'
 
@@ -36,16 +37,50 @@ export function FileDetail({
   setNotice,
   temporaryUrl,
 }: FileDetailProps) {
+  const { confirm, notify } = useAdminFeedback()
   const isPublic = file.visibility === 'public'
-  const isArticleImage = isPublic && file.mime_type.startsWith('image/')
+  const isImage = file.mime_type.startsWith('image/')
+  const isArticleImage = isPublic && isImage
+
+  function emitNotice(message: string, tone: 'success' | 'error' | 'info' = 'info') {
+    setNotice(message)
+    notify(message, tone)
+  }
+
+  async function handleConfirmDelete() {
+    const usageWarning =
+      file.usage_count > 0
+        ? `该素材当前被引用了 ${file.usage_count} 次，删除后关联位置的图片或链接将失效。`
+        : '删除后文件会从素材列表移出并进入清理队列。'
+    const ok = await confirm({
+      title: `删除素材「${file.original_name}」？`,
+      description: usageWarning,
+      confirmLabel: '确认删除',
+      cancelLabel: '取消',
+      tone: 'danger',
+    })
+    if (ok) {
+      onDelete()
+    }
+  }
 
   return (
     <div className="admin-detail">
       <div className="file-inspector">
-        {file.mime_type.startsWith('image/') ? (
-          <FileImage size={22} strokeWidth={1.7} aria-hidden="true" />
+        {isImage ? (
+          <img
+            alt={file.alt_text || file.original_name}
+            className="file-inspector__thumb"
+            src={adminFileThumbnailUrl(file.id)}
+          />
         ) : (
-          <FileArchive size={22} strokeWidth={1.7} aria-hidden="true" />
+          <span className="file-inspector__icon" aria-hidden="true">
+            {file.mime_type.includes('pdf') ? (
+              <FileArchive size={22} strokeWidth={1.7} />
+            ) : (
+              <FileImage size={22} strokeWidth={1.7} />
+            )}
+          </span>
         )}
         <span>
           <strong>{file.original_name}</strong>
@@ -83,7 +118,11 @@ export function FileDetail({
         </div>
         <div>
           <dt>尺寸</dt>
-          <dd>{file.width && file.height ? `${file.width} × ${file.height}` : '未记录'}</dd>
+          <dd>
+            {file.width && file.height
+              ? `${file.width} × ${file.height}`
+              : '未记录'}
+          </dd>
         </div>
         <div>
           <dt>引用数</dt>
@@ -102,7 +141,7 @@ export function FileDetail({
       </dl>
       {isArticleImage ? (
         <label className="inline-field">
-          文章 Slug
+          文章 Slug（用于生成文章 Markdown 引用）
           <input
             onChange={(event) => onArticleSlugChange(event.target.value)}
             placeholder="填写要引用这张图的文章 slug"
@@ -110,61 +149,65 @@ export function FileDetail({
           />
         </label>
       ) : null}
-      <div className="form-actions">
-        <button
-          className="text-button"
-          onClick={() => void copyFileId(file, setNotice)}
-          type="button"
-        >
-          <Copy size={17} strokeWidth={1.8} aria-hidden="true" />
-          复制 ID
-        </button>
-        {isArticleImage ? (
+      <div className="form-actions form-actions--split">
+        <div className="form-actions__group">
+          {isArticleImage ? (
+            <button
+              className="text-button"
+              disabled={!articleSlug.trim()}
+              onClick={() => void copyArticleImageLink(file, articleSlug, emitNotice)}
+              title={!articleSlug.trim() ? '请先填写文章 Slug' : undefined}
+              type="button"
+            >
+              <ImagePlus size={16} strokeWidth={1.8} aria-hidden="true" />
+              复制文章引用
+            </button>
+          ) : null}
           <button
-            className="text-button"
-            disabled={!articleSlug.trim()}
-            onClick={() => void copyArticleImageLink(file, articleSlug, setNotice)}
+            className="text-button text-button--secondary"
+            disabled={!isPublic || isLinkLoading}
+            onClick={() => void copyFileLink(file, getTemporaryUrl, emitNotice)}
             type="button"
           >
-            <ImagePlus size={17} strokeWidth={1.8} aria-hidden="true" />
-            复制文章引用
+            <Copy size={16} strokeWidth={1.8} aria-hidden="true" />
+            {isLinkLoading ? '生成中' : '复制临时链接'}
           </button>
-        ) : null}
-        <button
-          className="text-button"
-          disabled={!isPublic || isLinkLoading}
-          onClick={() => void copyFileLink(file, getTemporaryUrl, setNotice)}
-          type="button"
-        >
-          <Copy size={17} strokeWidth={1.8} aria-hidden="true" />
-          {isLinkLoading ? '生成中' : '复制链接'}
-        </button>
-        {isPublic ? (
           <button
-            className="text-button"
-            disabled={isLinkLoading}
-            onClick={() => void openFileLink(file, getTemporaryUrl, setNotice)}
+            className="text-button text-button--secondary"
+            onClick={() => void copyFileId(file, emitNotice)}
             type="button"
           >
-            <ExternalLink size={17} strokeWidth={1.8} aria-hidden="true" />
-            打开
+            <Copy size={16} strokeWidth={1.8} aria-hidden="true" />
+            复制 ID
           </button>
-        ) : null}
+          {isPublic ? (
+            <button
+              className="text-button text-button--ghost"
+              disabled={isLinkLoading}
+              onClick={() => void openFileLink(file, getTemporaryUrl, emitNotice)}
+              type="button"
+            >
+              <ExternalLink size={16} strokeWidth={1.8} aria-hidden="true" />
+              打开
+            </button>
+          ) : null}
+          <button
+            className="text-button text-button--ghost"
+            onClick={() => openAdminDownload(file, emitNotice)}
+            type="button"
+          >
+            <Download size={16} strokeWidth={1.8} aria-hidden="true" />
+            下载
+          </button>
+        </div>
+
         <button
-          className="text-button"
-          onClick={() => openAdminDownload(file, setNotice)}
-          type="button"
-        >
-          <Download size={17} strokeWidth={1.8} aria-hidden="true" />
-          下载
-        </button>
-        <button
-          className="text-button text-button--muted"
+          className="text-button text-button--danger"
           disabled={isDeleting}
-          onClick={onDelete}
+          onClick={() => void handleConfirmDelete()}
           type="button"
         >
-          <Trash2 size={17} strokeWidth={1.8} aria-hidden="true" />
+          <Trash2 size={16} strokeWidth={1.8} aria-hidden="true" />
           {isDeleting ? '删除中' : '删除'}
         </button>
       </div>
@@ -184,7 +227,7 @@ function formatFileSize(sizeBytes: number): string {
 
 function openAdminDownload(
   file: AdminFileItem,
-  setNotice: (notice: string | null) => void,
+  emitNotice: (message: string, tone?: 'success' | 'error' | 'info') => void,
 ) {
   const opened = window.open(
     adminFileDownloadUrl(file.id),
@@ -192,24 +235,24 @@ function openAdminDownload(
     'noopener,noreferrer',
   )
   if (!opened) {
-    setNotice('浏览器拦截了下载窗口，请允许弹出后重试')
+    emitNotice('浏览器拦截了下载窗口，请允许弹出后重试', 'error')
   }
 }
 
 async function copyFileId(
   file: AdminFileItem,
-  setNotice: (notice: string | null) => void,
+  emitNotice: (message: string, tone?: 'success' | 'error' | 'info') => void,
 ) {
   navigator.clipboard
     .writeText(String(file.id))
-    .then(() => setNotice('文件 ID 已复制'))
-    .catch(() => setNotice('复制失败，请手动选择 ID'))
+    .then(() => emitNotice('文件 ID 已复制', 'success'))
+    .catch(() => emitNotice('复制失败，请手动选择 ID', 'error'))
 }
 
 async function copyFileLink(
   file: AdminFileItem,
   getTemporaryUrl: (file: AdminFileItem) => Promise<string | null>,
-  setNotice: (notice: string | null) => void,
+  emitNotice: (message: string, tone?: 'success' | 'error' | 'info') => void,
 ) {
   let publicFileUrl: string | null
   try {
@@ -222,14 +265,14 @@ async function copyFileLink(
   }
   navigator.clipboard
     .writeText(publicFileUrl)
-    .then(() => setNotice('链接已复制'))
-    .catch(() => setNotice('复制失败，请手动选择链接'))
+    .then(() => emitNotice('访问链接已复制', 'success'))
+    .catch(() => emitNotice('复制失败，请手动选择链接', 'error'))
 }
 
 async function openFileLink(
   file: AdminFileItem,
   getTemporaryUrl: (file: AdminFileItem) => Promise<string | null>,
-  setNotice: (notice: string | null) => void,
+  emitNotice: (message: string, tone?: 'success' | 'error' | 'info') => void,
 ) {
   let publicFileUrl: string | null
   try {
@@ -243,22 +286,22 @@ async function openFileLink(
 
   const opened = window.open(publicFileUrl, '_blank', 'noopener,noreferrer')
   if (!opened) {
-    setNotice('浏览器拦截了新窗口，请复制链接后打开')
+    emitNotice('浏览器拦截了新窗口，请复制链接后打开', 'error')
   }
 }
 
 async function copyArticleImageLink(
   file: AdminFileItem,
   postSlug: string,
-  setNotice: (notice: string | null) => void,
+  emitNotice: (message: string, tone?: 'success' | 'error' | 'info') => void,
 ) {
   const slug = postSlug.trim()
   if (!slug) {
-    setNotice('先填写文章 Slug')
+    emitNotice('先填写文章 Slug', 'error')
     return
   }
   if (file.visibility !== 'public' || !file.mime_type.startsWith('image/')) {
-    setNotice('只有公开图片能作为文章图片引用')
+    emitNotice('只有公开图片能作为文章图片引用', 'error')
     return
   }
 
@@ -266,6 +309,6 @@ async function copyArticleImageLink(
   const markdown = `![${altText}](/api/public/posts/${slug}/files/${file.id}/render)`
   navigator.clipboard
     .writeText(markdown)
-    .then(() => setNotice('文章引用已复制'))
-    .catch(() => setNotice('复制失败，请手动选择引用'))
+    .then(() => emitNotice('文章引用已复制', 'success'))
+    .catch(() => emitNotice('复制失败，请手动选择引用', 'error'))
 }
