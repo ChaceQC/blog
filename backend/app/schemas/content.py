@@ -125,6 +125,19 @@ class PublicPostDetail(PublicPostItem):
     content_html: str
 
 
+class VisitorFingerprintLegacyRef(BaseModel):
+    version: Literal["web-v1"] = "web-v1"
+    browser_hash: str = Field(min_length=32, max_length=128)
+    device_hash: str = Field(min_length=32, max_length=128)
+    composite_hash: str = Field(min_length=32, max_length=128)
+    timezone: str | None = Field(default=None, max_length=64)
+    language: str | None = Field(default=None, max_length=32)
+    platform: str | None = Field(default=None, max_length=64)
+    screen: str | None = Field(default=None, max_length=64)
+
+    model_config = ConfigDict(extra="forbid")
+
+
 class VisitorFingerprint(BaseModel):
     version: str = Field(min_length=1, max_length=32)
     visitor_id: str = Field(min_length=16, max_length=128)
@@ -136,6 +149,10 @@ class VisitorFingerprint(BaseModel):
     platform: str | None = Field(default=None, max_length=64)
     screen: str | None = Field(default=None, max_length=64)
     created_at_ms: int = Field(ge=0)
+    legacy_fingerprints: list[VisitorFingerprintLegacyRef] = Field(
+        default_factory=list,
+        max_length=2,
+    )
 
     model_config = ConfigDict(extra="forbid")
 

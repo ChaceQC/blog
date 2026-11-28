@@ -66,7 +66,8 @@ class ContentRepositoryProtocol(Protocol):
         *,
         post_id: int,
         visitor_hash: str,
-    ) -> bool: ...
+        fallback_visitor_hashes: Sequence[str] = (),
+    ) -> bool | None: ...
 
     async def increment_post_view_count(self, *, post_id: int) -> None: ...
 
@@ -78,6 +79,7 @@ class ContentRepositoryProtocol(Protocol):
         fingerprint_hash: str,
         risk_hash: str,
         liked: bool,
+        fallback_visitor_hashes: Sequence[str] = (),
     ) -> bool: ...
 
     async def create_post(

@@ -162,14 +162,23 @@ class ContentRepository(ContentPublicQueryMixin):
         *,
         post_id: int,
         visitor_hash: str,
+        fallback_visitor_hashes: Sequence[str] = (),
     ) -> bool | None:
+        candidate_hashes = _unique_visitor_hashes(
+            visitor_hash,
+            fallback_visitor_hashes,
+        )
         result = await self.session.execute(
-            select(PostLike.active).where(
+            select(PostLike.visitor_hash, PostLike.active).where(
                 PostLike.post_id == post_id,
-                PostLike.visitor_hash == visitor_hash,
+                PostLike.visitor_hash.in_(candidate_hashes),
             ),
         )
-        return result.scalar_one_or_none()
+        states = {row.visitor_hash: bool(row.active) for row in result.all()}
+        for candidate in candidate_hashes:
+            if candidate in states:
+                return states[candidate]
+        return None
 
     async def increment_post_view_count(self, *, post_id: int) -> None:
         await self.session.execute(
@@ -187,16 +196,29 @@ class ContentRepository(ContentPublicQueryMixin):
         fingerprint_hash: str,
         risk_hash: str,
         liked: bool,
+        fallback_visitor_hashes: Sequence[str] = (),
     ) -> bool:
+        candidate_hashes = _unique_visitor_hashes(
+            visitor_hash,
+            fallback_visitor_hashes,
+        )
         result = await self.session.execute(
             select(PostLike)
             .where(
                 PostLike.post_id == post_id,
-                PostLike.visitor_hash == visitor_hash,
+                PostLike.visitor_hash.in_(candidate_hashes),
             )
             .with_for_update(),
         )
-        post_like = result.scalar_one_or_none()
+        rows_by_hash = {row.visitor_hash: row for row in result.scalars().all()}
+        post_like = rows_by_hash.get(visitor_hash)
+        if post_like is None:
+            for candidate in candidate_hashes[1:]:
+                matched = rows_by_hash.get(candidate)
+                if matched is not None:
+                    post_like = matched
+                    post_like.visitor_hash = visitor_hash
+                    break
         if post_like is None:
             if not liked:
                 return False
@@ -361,3 +383,14 @@ class ContentRepository(ContentPublicQueryMixin):
         for post in posts:
             post.category_names = category_map.get(post.id, [])
             post.tag_names = tag_map.get(post.id, [])
+
+
+def _unique_visitor_hashes(
+    primary_hash: str,
+    fallback_hashes: Sequence[str],
+) -> list[str]:
+    ordered = [primary_hash]
+    for item in fallback_hashes:
+        if item and item not in ordered:
+            ordered.append(item)
+    return ordered

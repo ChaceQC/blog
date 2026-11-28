@@ -1,5 +1,45 @@
 # 项目进度
 
+## 2026-11-29
+
+### 本轮计划
+
+- 修复前后端匿名访客浏览器指纹容易因小版本升级、外接显示器/DPI 缩放、蓝牙耳机/声卡切换或浏览器反指纹 Canvas 噪点而漂移的问题。
+- 将点赞主身份与易变环境特征解耦，并为既有 `post_likes` 的 `web-v1` 存量记录提供无缝查询兼容与写入迁移。
+
+### 已完成
+
+- 前端 `frontend/src/features/posts/visitorFingerprint.ts` 升级为 `web-v2`：
+  - `browser_hash` 不再混入完整 `navigator.userAgent` 与多语言列表顺序，改为归一化浏览器族、系统族、主语言、时区、分桶 `hardwareConcurrency` 与触控布尔值。
+  - `device_hash` 移除 `screen.width x screen.height` 与实时 `AudioContext.sampleRate`，改为双采样防噪点自检的几何 Canvas 探针（命中随机噪点自动降级为稳定标记 `canvas:randomized`）与去除驱动构建号的 WebGL 归一化标识。
+  - `composite_hash` 仅由稳定环境信号生成；若浏览器已有本地 `visitor_id`，附带最多 2 条 `legacy_fingerprints`（`web-v1` 两种历史算法）供后端平滑迁移存量点赞。
+  - 清理 `frontend/src/routes/public/PostDetailPage.tsx` 中原有的 `429` 旧算法 fallback 重试分支。
+- 后端新增 `backend/app/services/visitor_fingerprint.py`，统一 `PostInteractionService` 与 `CommentIdentityService` 的指纹/风险特征归一化逻辑：
+  - `web-v2` 下 `PostInteractionService` 的 `visitor_hash` 仅由 `visitor_id` HMAC 派生，避免环境变化导致点赞状态丢失；查询和更新 `post_likes` 时支持通过 `fallback_visitor_hashes` 命中并自动迁移 `web-v1` 存量记录。
+  - `risk_hash` 在 `web-v2` 下改用归一化 UA 族、主 `Accept-Language`、`ip_prefix` 与去除 `screen` 的稳定环境摘要，兼顾稳定性与无痕窗口防刷能力；同时完整保留 `web-v1` 请求的兼容窗口。
+- 补充并更新前后端单元测试：`frontend/src/features/posts/visitorFingerprint.test.ts` 与 `backend/tests/test_post_interactions.py`，并同步更新 `PROJECT_PLAN.md`。
+
+### 状态
+
+- 已完成代码重构、文档同步与全量前后端测试、lint、build 校验。
+
+### 阻塞与风险
+
+- 仅当存量用户在本次升级前的旧环境未发生漂移时，`legacy_fingerprints` 才能命中其 `web-v1` 历史点赞记录并完成原地迁移；若用户在升级前环境已变化导致旧 `web-v1` 哈希早已改变，则无法反推出旧哈希（这是纯匿名无登录方案的固有边界）。
+
+### 下一步
+
+- 部署验证线上文章详情页的浏览去重、既有 `web-v1` 点赞记录自动迁移，以及切屏/浏览器升级后点赞状态保持稳定。
+
+### 验证
+
+- 已运行后端 `uv run pytest`，322 passed, 2 skipped（Redis 集成测试默认跳过）。
+- 已运行后端 `uv run ruff check app tests`，通过。
+- 已运行前端 `npm.cmd run test`，9 个文件 38 个测试通过。
+- 已运行前端 `npm.cmd run lint`，通过。
+- 已运行前端 `npm.cmd run build`，通过。
+- 已运行 `git diff --check`，通过。
+
 ## 2026-06-29
 
 ### 本轮计划

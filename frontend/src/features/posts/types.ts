@@ -22,6 +22,17 @@ export type PublicPostDetail = PublicPostItem & {
   content_html: string
 }
 
+export type VisitorFingerprintLegacyRef = {
+  version: 'web-v1'
+  browser_hash: string
+  device_hash: string
+  composite_hash: string
+  timezone: string | null
+  language: string | null
+  platform: string | null
+  screen: string | null
+}
+
 export type VisitorFingerprint = {
   version: string
   visitor_id: string
@@ -33,6 +44,7 @@ export type VisitorFingerprint = {
   platform: string | null
   screen: string | null
   created_at_ms: number
+  legacy_fingerprints?: VisitorFingerprintLegacyRef[]
 }
 
 export type PublicPostInteractionPayload = {

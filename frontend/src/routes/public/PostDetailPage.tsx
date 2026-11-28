@@ -20,7 +20,6 @@ import { Link, useParams } from 'react-router-dom'
 
 import {
   ApiError,
-  isRateLimitError,
   publicErrorMessage,
 } from '../../api/client.ts'
 import { CinnabarSeal } from '../../components/CinnabarSeal.tsx'
@@ -41,10 +40,7 @@ import {
   postCoverUrl,
 } from '../../features/posts/postMeta.ts'
 import { PostComments } from '../../features/posts/PostComments.tsx'
-import {
-  getStableVisitorFingerprintFallback,
-  getVisitorFingerprint,
-} from '../../features/posts/visitorFingerprint.ts'
+import { getVisitorFingerprint } from '../../features/posts/visitorFingerprint.ts'
 import { usePageSeo } from '../../features/seo/usePageSeo.ts'
 import { siteSettings } from '../../features/settings/siteSettings.ts'
 import type {
@@ -120,18 +116,7 @@ export function PostDetailPage() {
   const likeMutation = useMutation({
     mutationFn: async (liked: boolean) => {
       const fingerprint = await getVisitorFingerprint()
-      try {
-        return await setPublicPostLike(slug, { fingerprint, liked })
-      } catch (error) {
-        if (!liked || !isPostInteractionRiskLimit(error)) {
-          throw error
-        }
-        const fallbackFingerprint = await getStableVisitorFingerprintFallback()
-        return setPublicPostLike(slug, {
-          fingerprint: fallbackFingerprint,
-          liked,
-        })
-      }
+      return setPublicPostLike(slug, { fingerprint, liked })
     },
     onSuccess: (state, likedArg) => {
       if (likedArg && state.liked) {
@@ -851,14 +836,6 @@ function buildTocSections(headings: ProseHeading[]) {
     }
   }
   return sections
-}
-
-function isPostInteractionRiskLimit(error: unknown): boolean {
-  return (
-    isRateLimitError(error) &&
-    error instanceof Error &&
-    error.message === 'post interaction risk limited'
-  )
 }
 
 function updatePostInteractionCaches(
