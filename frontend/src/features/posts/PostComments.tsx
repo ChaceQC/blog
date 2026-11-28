@@ -50,6 +50,7 @@ const ROOT_COMMENT_BATCH_SIZE = 5
 const REPLY_BATCH_SIZE = 3
 const COMMENT_PREVIEW_MAX_CHARS = 220
 const COMMENT_PREVIEW_MAX_LINES = 6
+const COMMENT_BODY_MAX_LENGTH = 2000
 
 const STATUS_LABELS = {
   pending: '审核中',
@@ -66,6 +67,7 @@ export function PostComments({ slug, initialCount }: PostCommentsProps) {
   const [bodyText, setBodyText] = useState('')
   const [replyBodyText, setReplyBodyText] = useState('')
   const [replyTo, setReplyTo] = useState<PublicCommentItem | null>(null)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null)
   const [formMessage, setFormMessage] = useState<string | null>(null)
   const [visibleRootCount, setVisibleRootCount] = useState(
     ROOT_COMMENT_BATCH_SIZE,
@@ -153,6 +155,7 @@ export function PostComments({ slug, initialCount }: PostCommentsProps) {
       return deletePublicComment(slug, comment.id, { delete_token: token })
     },
     onSuccess: (response) => {
+      setConfirmDeleteId(null)
       removeCommentReceipt(response.id)
       queryClient.invalidateQueries({ queryKey: ['public-comments', slug] })
       queryClient.invalidateQueries({ queryKey: ['public-comments-owned', slug] })
@@ -188,16 +191,27 @@ export function PostComments({ slug, initialCount }: PostCommentsProps) {
   const unloadedRootCount = Math.max(0, publicThreadTotal - loadedPublicRootCount)
   const hiddenRootCount = loadedHiddenRootCount + unloadedRootCount
   const visibleCount = commentsQuery.data?.pages.at(-1)?.total ?? initialCount
-  const error = commentsQuery.error ?? ownedQuery.error ?? createMutation.error
-  const errorMessage = error
-    ? publicErrorMessage(error, '评论暂时无法同步。')
+  const listError = commentsQuery.error ?? ownedQuery.error ?? deleteMutation.error
+  const listErrorMessage = listError
+    ? publicErrorMessage(listError, '评论暂时无法同步。')
     : null
+  const createErrorMessage = createMutation.error
+    ? publicErrorMessage(createMutation.error, '评论发送失败，请稍后再试。')
+    : null
+  const isReplyCreateError =
+    Boolean(createErrorMessage) && createMutation.variables?.parentId !== null
+  const mainFormErrorMessage =
+    !isReplyCreateError && createErrorMessage ? createErrorMessage : listErrorMessage
   const canSubmit = bodyText.trim().length > 0 && !createMutation.isPending
   const canSubmitReply =
     replyBodyText.trim().length > 0 && !createMutation.isPending
 
   return (
-    <section className="post-comments" aria-labelledby="post-comments-title">
+    <section
+      className="post-comments"
+      id="post-comments"
+      aria-labelledby="post-comments-title"
+    >
       <div className="section-heading">
         <span id="post-comments-title">
           <MessageCircle size={18} strokeWidth={1.8} aria-hidden="true" />
@@ -214,23 +228,37 @@ export function PostComments({ slug, initialCount }: PostCommentsProps) {
           createMutation.mutate({ parentId: null, bodyText })
         }}
       >
+        <div className="comment-form__identity">
+          <label>
+            <span>昵称 <small>（选填）</small></span>
+            <input
+              value={displayName}
+              maxLength={32}
+              onChange={(event) => setDisplayName(event.target.value)}
+              placeholder="匿名读者"
+            />
+          </label>
+        </div>
         <label>
-          昵称
-          <input
-            value={displayName}
-            maxLength={32}
-            onChange={(event) => setDisplayName(event.target.value)}
-            placeholder="匿名读者"
-          />
-        </label>
-        <label>
-          评论
+          <span className="comment-form__label-row">
+            <span>评论内容</span>
+            <small className="comment-form__counter">
+              {bodyText.length} / {COMMENT_BODY_MAX_LENGTH}
+            </small>
+          </span>
           <textarea
             value={bodyText}
-            maxLength={2000}
-            rows={5}
+            maxLength={COMMENT_BODY_MAX_LENGTH}
+            rows={4}
             onChange={(event) => setBodyText(event.target.value)}
-            placeholder="写下想说的话"
+            onKeyDown={(event) => {
+              if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && canSubmit) {
+                event.preventDefault()
+                setFormMessage(null)
+                createMutation.mutate({ parentId: null, bodyText })
+              }
+            }}
+            placeholder="写下想说的话（Ctrl / ⌘ + Enter 发送）"
           />
         </label>
         <div className="comment-form__footer">
@@ -238,16 +266,18 @@ export function PostComments({ slug, initialCount }: PostCommentsProps) {
             {formMessage ?? '提交后会先进入审核，当前浏览器可看到审核状态。'}
           </span>
           <button type="submit" disabled={!canSubmit}>
-            <Send size={16} strokeWidth={1.8} aria-hidden="true" />
-            发送
+            <Send size={15} strokeWidth={1.8} aria-hidden="true" />
+            {createMutation.isPending && createMutation.variables?.parentId === null
+              ? '发送中'
+              : '发送'}
           </button>
         </div>
-        {errorMessage ? <p className="form-error">{errorMessage}</p> : null}
+        {mainFormErrorMessage ? <p className="form-error" role="alert">{mainFormErrorMessage}</p> : null}
       </form>
 
       <div className="comment-list">
         {comments.length === 0 && !commentsQuery.isLoading ? (
-          <p className="empty-state">还没有评论。</p>
+          <p className="empty-state">还没有评论，来写下第一条吧。</p>
         ) : null}
         {visibleThreads.map((thread) => {
           const visibleReplies = visibleThreadReplies(
@@ -264,17 +294,21 @@ export function PostComments({ slug, initialCount }: PostCommentsProps) {
             <div className="comment-thread" key={thread.root.id}>
               <CommentRow
                 comment={thread.root}
+                confirmingDelete={confirmDeleteId === thread.root.id}
                 deleteMutationPending={deleteMutation.isPending}
                 expanded={expandedCommentIds.has(thread.root.id)}
                 owned={hasCommentReceipt(thread.root.id, slug)}
-                onDelete={(comment) => deleteMutation.mutate(comment)}
+                onCancelDelete={() => setConfirmDeleteId(null)}
+                onConfirmDelete={(comment) => deleteMutation.mutate(comment)}
                 onReply={startReply}
+                onRequestDelete={(commentId) => setConfirmDeleteId(commentId)}
                 onToggleExpanded={toggleExpandedComment}
               />
               {replyTo?.id === thread.root.id ? (
                 <InlineReplyForm
                   canSubmit={canSubmitReply}
                   displayName={displayName}
+                  errorMessage={isReplyCreateError ? createErrorMessage : null}
                   isPending={createMutation.isPending}
                   target={thread.root}
                   value={replyBodyText}
@@ -295,17 +329,21 @@ export function PostComments({ slug, initialCount }: PostCommentsProps) {
                     <Fragment key={reply.id}>
                       <CommentRow
                         comment={reply}
+                        confirmingDelete={confirmDeleteId === reply.id}
                         deleteMutationPending={deleteMutation.isPending}
                         expanded={expandedCommentIds.has(reply.id)}
                         owned={hasCommentReceipt(reply.id, slug)}
-                        onDelete={(comment) => deleteMutation.mutate(comment)}
+                        onCancelDelete={() => setConfirmDeleteId(null)}
+                        onConfirmDelete={(comment) => deleteMutation.mutate(comment)}
                         onReply={startReply}
+                        onRequestDelete={(commentId) => setConfirmDeleteId(commentId)}
                         onToggleExpanded={toggleExpandedComment}
                       />
                       {replyTo?.id === reply.id ? (
                         <InlineReplyForm
                           canSubmit={canSubmitReply}
                           displayName={displayName}
+                          errorMessage={isReplyCreateError ? createErrorMessage : null}
                           isPending={createMutation.isPending}
                           target={reply}
                           value={replyBodyText}
@@ -397,6 +435,7 @@ export function PostComments({ slug, initialCount }: PostCommentsProps) {
 function InlineReplyForm({
   canSubmit,
   displayName,
+  errorMessage,
   isPending,
   target,
   value,
@@ -407,6 +446,7 @@ function InlineReplyForm({
 }: {
   canSubmit: boolean
   displayName: string
+  errorMessage: string | null
   isPending: boolean
   target: PublicCommentItem
   value: string
@@ -430,56 +470,77 @@ function InlineReplyForm({
           取消
         </button>
       </div>
+      <div className="comment-form__identity">
+        <label>
+          <span>昵称 <small>（选填）</small></span>
+          <input
+            value={displayName}
+            maxLength={32}
+            onChange={(event) => onDisplayNameChange(event.target.value)}
+            placeholder="匿名读者"
+          />
+        </label>
+      </div>
       <label>
-        昵称
-        <input
-          value={displayName}
-          maxLength={32}
-          onChange={(event) => onDisplayNameChange(event.target.value)}
-          placeholder="匿名读者"
-        />
-      </label>
-      <label>
-        回复
+        <span className="comment-form__label-row">
+          <span>回复内容</span>
+          <small className="comment-form__counter">
+            {value.length} / {COMMENT_BODY_MAX_LENGTH}
+          </small>
+        </span>
         <textarea
           value={value}
-          maxLength={2000}
+          maxLength={COMMENT_BODY_MAX_LENGTH}
           rows={3}
           onChange={(event) => onValueChange(event.target.value)}
-          placeholder="写下回复"
+          onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && canSubmit && !isPending) {
+              event.preventDefault()
+              onSubmit()
+            }
+          }}
+          placeholder="写下回复（Ctrl / ⌘ + Enter 发送）"
         />
       </label>
       <div className="comment-form__footer">
         <span>回复提交后也会先进入审核。</span>
         <button type="submit" disabled={!canSubmit || isPending}>
-          <Send size={16} strokeWidth={1.8} aria-hidden="true" />
-          发送
+          <Send size={15} strokeWidth={1.8} aria-hidden="true" />
+          {isPending ? '发送中' : '发送'}
         </button>
       </div>
+      {errorMessage ? <p className="form-error" role="alert">{errorMessage}</p> : null}
     </form>
   )
 }
 
 function CommentRow({
   comment,
+  confirmingDelete,
   deleteMutationPending,
   expanded,
   owned,
-  onDelete,
+  onCancelDelete,
+  onConfirmDelete,
   onReply,
+  onRequestDelete,
   onToggleExpanded,
 }: {
   comment: PublicCommentItem
+  confirmingDelete: boolean
   deleteMutationPending: boolean
   expanded: boolean
   owned: boolean
-  onDelete: (comment: PublicCommentItem) => void
+  onCancelDelete: () => void
+  onConfirmDelete: (comment: PublicCommentItem) => void
   onReply: (comment: PublicCommentItem) => void
+  onRequestDelete: (commentId: number) => void
   onToggleExpanded: (commentId: number) => void
 }) {
   const bodyLong = isLongComment(comment.body_text)
   const bodyText =
     bodyLong && !expanded ? collapsedCommentText(comment.body_text) : comment.body_text
+  const avatarText = commentAvatarMonogram(comment.display_name, comment.author_public_id)
 
   return (
     <article
@@ -490,7 +551,7 @@ function CommentRow({
       }
     >
       <div className="comment-item__avatar" aria-hidden="true">
-        {comment.author_public_id.slice(0, 2)}
+        {avatarText}
       </div>
       <div className="comment-item__body">
         <header>
@@ -522,33 +583,59 @@ function CommentRow({
           {comment.status === 'published' ? (
             <button
               type="button"
-              className="comment-delete-button"
+              className="comment-action-button"
               onClick={() => onReply(comment)}
             >
-              <Reply size={15} strokeWidth={1.8} aria-hidden="true" />
+              <Reply size={14} strokeWidth={1.8} aria-hidden="true" />
               回复
             </button>
           ) : null}
           {owned &&
           (comment.status === 'pending' || comment.status === 'published') ? (
-            <button
-              type="button"
-              className="comment-delete-button"
-              disabled={deleteMutationPending}
-              onClick={() => {
-                if (window.confirm('删除这条评论？')) {
-                  onDelete(comment)
-                }
-              }}
-            >
-              <Trash2 size={15} strokeWidth={1.8} aria-hidden="true" />
-              删除
-            </button>
+            confirmingDelete ? (
+              <span className="comment-delete-confirm">
+                <span>确认删除？</span>
+                <button
+                  type="button"
+                  className="comment-action-button comment-action-button--danger"
+                  disabled={deleteMutationPending}
+                  onClick={() => onConfirmDelete(comment)}
+                >
+                  确认
+                </button>
+                <button
+                  type="button"
+                  className="comment-action-button"
+                  disabled={deleteMutationPending}
+                  onClick={onCancelDelete}
+                >
+                  取消
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="comment-action-button comment-action-button--muted"
+                disabled={deleteMutationPending}
+                onClick={() => onRequestDelete(comment.id)}
+              >
+                <Trash2 size={14} strokeWidth={1.8} aria-hidden="true" />
+                删除
+              </button>
+            )
           ) : null}
         </footer>
       </div>
     </article>
   )
+}
+
+function commentAvatarMonogram(displayName: string, fallbackId: string): string {
+  const trimmed = displayName.trim()
+  if (trimmed.length > 0) {
+    return Array.from(trimmed)[0]?.toUpperCase() ?? '匿'
+  }
+  return fallbackId.slice(0, 2).toUpperCase()
 }
 
 function StatusBadge({

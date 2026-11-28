@@ -2,6 +2,7 @@
 @import './styles/public.css';
 @import './styles/prose.css';
 @import './styles/components.css';
+@import './styles/paper-ink.css';
 @import './styles/admin.css';
 @import './styles/forms.css';
 @import './styles/responsive.css';

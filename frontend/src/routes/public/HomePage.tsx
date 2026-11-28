@@ -1,20 +1,27 @@
 import {
   ArrowRight,
+  ArrowUpRight,
+  BookOpen,
   GitBranch,
   Link2,
   Mail,
   Rss,
-  Send,
   Video,
 } from 'lucide-react'
+import { type CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
 import { publicErrorMessage } from '../../api/client.ts'
+import { CinnabarSeal } from '../../components/CinnabarSeal.tsx'
+import { PublicNotice } from '../../components/PublicNotice.tsx'
+import { PublicSkeletonList } from '../../components/PublicSkeleton.tsx'
+import { handleSpotlightMove, useScrollReveal } from '../../hooks/useMotion.ts'
 import { listPublicPosts } from '../../features/posts/api.ts'
 import {
   formatPostDate,
   formatRelativePostDate,
+  getReadingMinutes,
 } from '../../features/posts/postMeta.ts'
 import { usePageSeo } from '../../features/seo/usePageSeo.ts'
 import { getPublicSiteProfile } from '../../features/settings/api.ts'
@@ -33,7 +40,7 @@ export function HomePage() {
     isLoading: isPostsLoading,
   } = useQuery({
     queryKey: ['public-posts', 'home'],
-    queryFn: ({ signal }) => listPublicPosts({ limit: 3, signal }),
+    queryFn: ({ signal }) => listPublicPosts({ limit: 5, signal }),
   })
   const {
     data: sitesData,
@@ -42,7 +49,7 @@ export function HomePage() {
     isLoading: isSitesLoading,
   } = useQuery({
     queryKey: ['public-site-items', 'home'],
-    queryFn: ({ signal }) => listPublicSiteItems({ limit: 3, signal }),
+    queryFn: ({ signal }) => listPublicSiteItems({ limit: 6, signal }),
   })
   const { data: siteProfile } = useQuery({
     queryKey: ['public-site-profile'],
@@ -55,17 +62,24 @@ export function HomePage() {
         avatarUrl: siteProfile.avatar_url,
         description: siteProfile.description,
         quote: siteProfile.quote,
-        musings: (siteProfile.musings ?? []).length > 0
-          ? siteProfile.musings
-          : siteSettings.musings,
-        socialLinks: (siteProfile.social_links ?? []).length > 0
-          ? siteProfile.social_links
-          : siteSettings.socialLinks,
+        musings:
+          (siteProfile.musings ?? []).length > 0
+            ? siteProfile.musings
+            : siteSettings.musings,
+        socialLinks:
+          (siteProfile.social_links ?? []).length > 0
+            ? siteProfile.social_links
+            : siteSettings.socialLinks,
       }
     : siteSettings
   const featuredPosts = postsData?.items ?? []
   const featuredSites = sitesData?.items ?? []
   const latestPost = featuredPosts[0] ?? null
+  const revealRef = useScrollReveal<HTMLDivElement>([
+    featuredPosts.length,
+    featuredSites.length,
+    profile.musings.length,
+  ])
   const postsErrorMessage = publicErrorMessage(
     postsError,
     '文章服务暂时不可用。',
@@ -88,7 +102,7 @@ export function HomePage() {
   })
 
   return (
-    <div className="page-flow">
+    <div className="page-flow page-flow--home" ref={revealRef}>
       <section className="hero-section">
         <div className="hero-identity">
           <CachedAvatarImage
@@ -96,43 +110,80 @@ export function HomePage() {
             src={profile.avatarUrl}
             alt={`${profile.owner} 的头像`}
           />
+          <span className="hero-eyebrow-row">
+            <span className="hero-eyebrow">{profile.title} · {profile.owner}</span>
+            <CinnabarSeal
+              className="hero-eyebrow-seal"
+              glyph={Array.from(profile.owner || profile.title)[0] ?? '余'}
+              size={22}
+              stamped={false}
+              tilt={-6}
+              title={profile.owner}
+              variant="outline"
+            />
+          </span>
           <h1>{profile.description}</h1>
-          <p className="hero-lead">
-            一间安静的小站，用来放文章、素材、友链和一些常去的入口。
-          </p>
-          <div className="hero-quote">
-            <span>{profile.quote}</span>
-            <small>{heroStats.join(' · ')}</small>
+          <p className="hero-quote">{profile.quote}</p>
+          <div className="hero-actions">
+            <Link className="text-button" to="/posts">
+              <BookOpen size={16} strokeWidth={1.8} aria-hidden="true" />
+              开始阅读
+            </Link>
+            {latestPost ? (
+              <Link
+                className="text-button text-button--secondary"
+                to={`/posts/${latestPost.slug}`}
+              >
+                最新一篇：{truncateText(latestPost.title, 18)}
+                <ArrowRight size={15} strokeWidth={1.8} aria-hidden="true" />
+              </Link>
+            ) : null}
           </div>
-          <div className="social-strip" aria-label="社交链接">
-            {profile.socialLinks.map((link) => {
-              const Icon = resolveSocialIcon(link)
+          <div className="hero-meta-row">
+            <small className="hero-stats">{heroStats.join(' · ')}</small>
+            <div className="social-strip" aria-label="社交链接">
+              {profile.socialLinks.map((link) => {
+                const Icon = resolveSocialIcon(link)
+                const isExternal = /^https?:\/\//.test(link.url)
 
-              return (
-                <a
-                  href={link.url}
-                  key={`${link.label}-${link.url}`}
-                  title={link.label}
-                >
-                  <Icon size={16} strokeWidth={1.6} aria-hidden="true" />
-                  <span className="sr-only">{link.label}</span>
-                </a>
-              )
-            })}
+                return (
+                  <a
+                    href={link.url}
+                    key={`${link.label}-${link.url}`}
+                    rel={isExternal ? 'noreferrer' : undefined}
+                    target={isExternal ? '_blank' : undefined}
+                    title={link.label}
+                  >
+                    <Icon size={15} strokeWidth={1.7} aria-hidden="true" />
+                    <span className="sr-only">{link.label}</span>
+                  </a>
+                )
+              })}
+            </div>
           </div>
         </div>
       </section>
 
       <div className="home-board">
         <section className="content-section recent-section">
-          <div className="section-heading section-heading--stacked">
-            <small>RECENT WRITING</small>
-            <span>近期笔墨</span>
+          <div className="section-heading">
+            <div className="section-heading--stacked">
+              <small>RECENT WRITING</small>
+              <span>近期笔墨</span>
+            </div>
+            <Link className="timeline-link" to="/posts">
+              全部文章
+              <ArrowRight size={15} strokeWidth={1.8} aria-hidden="true" />
+            </Link>
           </div>
-          <div className="recent-list">
+          <div className="recent-list" data-reveal>
             {featuredPosts.map((post, index) => (
               <Link
-                className="recent-item"
+                className="recent-item reveal-target"
+                data-reveal
+                style={
+                  { '--reveal-delay': `${Math.min(index * 55, 220)}ms` } as CSSProperties
+                }
                 to={`/posts/${post.slug}`}
                 key={post.id}
               >
@@ -141,7 +192,7 @@ export function HomePage() {
                 </span>
                 <span className="recent-item__body">
                   <span className="recent-item__meta">
-                    文章 · {formatPostDate(post.published_at)}
+                    {formatPostDate(post.published_at)} · 约 {getReadingMinutes(post.word_count)} 分钟
                   </span>
                   <strong>{post.title}</strong>
                   <small>{post.summary ?? post.seo_description ?? '暂无摘要'}</small>
@@ -149,29 +200,24 @@ export function HomePage() {
                 <time>{formatRelativePostDate(post.published_at)}</time>
               </Link>
             ))}
-            {isPostsLoading ? (
-              <p className="empty-state">正在整理近期文章。</p>
-            ) : null}
+            {isPostsLoading ? <PublicSkeletonList count={3} variant="row" /> : null}
             {isPostsError ? (
-              <p className="empty-state">{postsErrorMessage}</p>
+              <PublicNotice tone="error" message={postsErrorMessage} />
             ) : null}
             {!isPostsLoading && !isPostsError && featuredPosts.length === 0 ? (
               <p className="empty-state">还没有公开发布的文章。</p>
             ) : null}
           </div>
-          <Link className="timeline-link" to="/posts">
-            翻阅完整时间线
-          </Link>
         </section>
 
         <aside className="side-column">
-          <div className="note-panel">
+          <div className="note-panel reveal-target" data-reveal style={{ '--reveal-delay': '60ms' } as CSSProperties}>
             <div className="section-heading section-heading--stacked">
               <small>MUSINGS</small>
               <span>碎念</span>
             </div>
             <div className="musing-list">
-              {profile.musings.slice(0, 2).map((musing, index) => (
+              {profile.musings.slice(0, 3).map((musing, index) => (
                 <div className="musing-item" key={`${musing.content}-${index}`}>
                   <p>{musing.content}</p>
                   {musing.date ? <small>{musing.date}</small> : null}
@@ -180,88 +226,77 @@ export function HomePage() {
             </div>
           </div>
 
-          <div className="note-panel note-panel--letter">
+          <div className="note-panel note-panel--letter reveal-target" data-reveal style={{ '--reveal-delay': '130ms' } as CSSProperties}>
+            <CinnabarSeal
+              className="note-panel--letter__seal"
+              glyph="信"
+              size={30}
+              stamped={false}
+              tilt={-7}
+              title="书信与友链"
+              variant="solid"
+            />
             <div className="section-heading section-heading--stacked">
               <small>LETTERS</small>
-              <span>来信</span>
+              <span>来信与友链</span>
             </div>
-            <p>如果你也在搭一个长期维护的小站，欢迎交换友链。</p>
+            <p>如果你也在长期维护一个个人站点，欢迎来这里交换友链。</p>
             <Link className="inline-link" to="/links">
               <Mail size={15} strokeWidth={1.8} aria-hidden="true" />
-              查看友链
+              逛逛友链
             </Link>
           </div>
         </aside>
       </div>
 
-      <section className="writing-orbit" aria-label="写作轨迹">
-        <span>笔耕不辍</span>
-        <div className="writing-orbit__track">
-          {featuredPosts.map((post) => (
-            <Link
-              className="writing-orbit__dot"
-              key={post.id}
-              to={`/posts/${post.slug}`}
-            >
-              <span>{post.title}</span>
-            </Link>
-          ))}
-          <strong>今</strong>
-        </div>
-        <p>
-          {latestPost ? (
-            <>
-              近作 · <Link to={`/posts/${latestPost.slug}`}>{latestPost.title}</Link>
-            </>
-          ) : (
-            '近作整理中'
-          )}
-        </p>
-      </section>
-
-      <section className="content-section">
-        <div className="section-heading section-heading--stacked">
-          <small>GATEWAYS</small>
-          <span>常用入口</span>
-          <Link to="/sites">打开目录</Link>
+      <section className="content-section home-gateways">
+        <div className="section-heading">
+          <div className="section-heading--stacked">
+            <small>GATEWAYS</small>
+            <span>常用入口</span>
+          </div>
+          <Link className="timeline-link" to="/sites">
+            打开完整目录
+            <ArrowRight size={15} strokeWidth={1.8} aria-hidden="true" />
+          </Link>
         </div>
         <div className="gateway-list">
-          {featuredSites.map((site) => (
+          {featuredSites.map((site, index) => (
             <a
+              className="spotlight-card reveal-target"
+              data-reveal
               href={publicSiteItemVisitUrl(site.id)}
               key={site.id}
+              onPointerMove={handleSpotlightMove}
               rel={site.open_target === 'blank' ? 'noreferrer' : undefined}
+              style={
+                { '--reveal-delay': `${Math.min(index * 45, 225)}ms` } as CSSProperties
+              }
               target={site.open_target === 'blank' ? '_blank' : '_self'}
             >
-              <Send size={15} strokeWidth={1.7} aria-hidden="true" />
-              <span>
+              <span className="gateway-card__body">
                 <strong>{site.title}</strong>
                 <small>{site.description ?? site.group_name ?? '常用入口'}</small>
               </span>
+              <ArrowUpRight size={16} strokeWidth={1.7} aria-hidden="true" />
             </a>
           ))}
-          {isSitesLoading ? (
-            <p className="empty-state">正在整理常用入口。</p>
-          ) : null}
+          {isSitesLoading ? <PublicSkeletonList count={3} variant="card" /> : null}
           {isSitesError ? (
-            <p className="empty-state">{sitesErrorMessage}</p>
+            <PublicNotice tone="error" message={sitesErrorMessage} />
           ) : null}
           {!isSitesLoading && !isSitesError && featuredSites.length === 0 ? (
             <p className="empty-state">还没有公开入口。</p>
           ) : null}
         </div>
       </section>
-
-      <section className="closing-section">
-        <span>仲夏蝉鸣</span>
-        <strong>欢迎来信</strong>
-        <Link className="text-button" to="/posts">
-          阅读文章
-          <ArrowRight size={17} strokeWidth={1.8} aria-hidden="true" />
-        </Link>
-      </section>
     </div>
   )
+}
+
+function truncateText(text: string, maxChars: number): string {
+  const chars = Array.from(text)
+  return chars.length > maxChars ? `${chars.slice(0, maxChars).join('')}…` : text
 }
 
 type SocialLinkLike = {

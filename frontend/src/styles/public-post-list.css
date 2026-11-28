@@ -9,14 +9,27 @@
   gap: 8px;
 }
 
-.post-categories span {
+.post-categories span,
+.post-category-link {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  border-radius: 4px;
   color: var(--color-neutral-7);
+  transition: color 150ms ease;
 }
 
-.post-categories span::before {
+.post-category-link {
+  position: relative;
+  z-index: 2;
+}
+
+.post-category-link:hover {
+  color: var(--color-accent);
+}
+
+.post-categories span::before,
+.post-category-link::before {
   width: 4px;
   height: 4px;
   border-radius: 999px;
@@ -28,7 +41,7 @@
   align-self: end;
   justify-self: stretch;
   width: 100%;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 10px 14px;
 }
 
@@ -37,12 +50,14 @@
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   white-space: nowrap;
 }
 
 .post-row__date {
-  margin-right: auto;
+  color: var(--color-neutral-6);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .post-row__stats {
@@ -50,9 +65,9 @@
   min-width: 0;
   flex: 1 1 auto;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 10px 14px;
-  margin-left: auto;
+  justify-content: flex-start;
+  gap: 10px 16px;
+  font-variant-numeric: tabular-nums;
 }
 
 .post-row__footer .post-stat {
@@ -65,25 +80,65 @@
   gap: 8px;
 }
 
-.post-taxonomy span {
+.post-taxonomy__label,
+.post-taxonomy__link {
   display: inline-flex;
   min-height: 24px;
   align-items: center;
+  border-radius: 4px;
   border-bottom: 1px solid var(--color-border);
   color: var(--color-neutral-6);
   font-size: 0.82rem;
+  transition:
+    border-color 150ms ease,
+    color 150ms ease;
 }
 
-.post-taxonomy span:hover {
-  border-bottom-color: rgba(197, 100, 115, 0.42);
-  color: var(--color-neutral-8);
+.post-taxonomy__link {
+  position: relative;
+  z-index: 2;
+}
+
+.post-taxonomy__link:hover {
+  border-bottom-color: rgba(197, 100, 115, 0.5);
+  color: var(--color-accent);
 }
 
 .archive-filter-panel {
   display: grid;
   gap: 14px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--color-border);
+  padding: 16px 18px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: rgba(249, 248, 245, 0.68);
+}
+
+.archive-filter-panel__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.archive-filter-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(197, 100, 115, 0.28);
+  border-radius: 999px;
+  background: rgba(197, 100, 115, 0.08);
+  color: var(--color-accent);
+  font-size: 0.8rem;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.archive-filter-clear:hover {
+  background: rgba(197, 100, 115, 0.15);
 }
 
 .archive-filter-group {
@@ -143,8 +198,15 @@
 }
 
 .archive-filter-chip.is-active {
-  border-color: rgba(197, 100, 115, 0.42);
-  color: var(--color-neutral-10);
+  border-color: rgba(197, 100, 115, 0.5);
+  background: rgba(197, 100, 115, 0.12);
+  color: var(--color-accent);
+  font-weight: 500;
+}
+
+.archive-filter-chip.is-active small {
+  color: var(--color-accent);
+  opacity: 0.82;
 }
 
 .archive-filter-chip small {
@@ -159,13 +221,14 @@
 
 .taxonomy-modal-overlay {
   position: fixed;
-  z-index: 80;
+  z-index: 120;
   inset: 0;
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(34, 31, 28, 0.18);
+  background: rgba(20, 19, 18, 0.34);
   backdrop-filter: blur(8px);
+  animation: modal-backdrop-in 180ms var(--ease-standard) both;
 }
 
 .taxonomy-modal {
@@ -175,10 +238,11 @@
   gap: 18px;
   overflow: auto;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: 12px;
   background: rgba(255, 254, 250, 0.96);
   box-shadow: 0 24px 72px rgba(32, 29, 26, 0.16);
   padding: 22px;
+  animation: modal-dialog-in 260ms var(--ease-out-quart) both;
 }
 
 .taxonomy-modal__header {
@@ -237,7 +301,7 @@
   font-size: 0.84rem;
 }
 
-.pagination-bar--compact .text-button {
+.admin-shell .pagination-bar--compact .text-button {
   min-height: 32px;
   margin-top: 0;
   padding: 0 10px;

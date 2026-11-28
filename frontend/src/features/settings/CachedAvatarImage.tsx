@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import {
   DEFAULT_AVATAR_URL,
+  extractOriginalAvatarUrl,
   fallbackToDefaultAvatar,
 } from './avatar.ts'
 
@@ -43,7 +44,8 @@ function useCachedAvatarUrl(sourceUrl: string | null | undefined): {
   discardCachedAvatar: (failedUrl: string) => void
   resolvedUrl: string
 } {
-  const avatarUrl = sourceUrl || DEFAULT_AVATAR_URL
+  const avatarUrl = normalizeAvatarFetchUrl(sourceUrl || DEFAULT_AVATAR_URL)
+  const originalUrl = extractOriginalAvatarUrl(sourceUrl)
   const [cachedAvatar, setCachedAvatar] = useState<{
     resolvedUrl: string
     sourceUrl: string
@@ -66,7 +68,11 @@ function useCachedAvatarUrl(sourceUrl: string | null | undefined): {
       })
       .catch(() => {
         if (!cancelled) {
-          setCachedAvatar({ sourceUrl: avatarUrl, resolvedUrl: DEFAULT_AVATAR_URL })
+          const fallbackUrl =
+            originalUrl !== avatarUrl && /^https?:\/\//i.test(originalUrl)
+              ? originalUrl
+              : DEFAULT_AVATAR_URL
+          setCachedAvatar({ sourceUrl: avatarUrl, resolvedUrl: fallbackUrl })
         }
       })
 
@@ -74,7 +80,7 @@ function useCachedAvatarUrl(sourceUrl: string | null | undefined): {
       cancelled = true
       controller.abort()
     }
-  }, [avatarUrl])
+  }, [avatarUrl, originalUrl])
 
   if (!shouldUseFrontendAvatarCache(avatarUrl)) {
     return {
@@ -120,6 +126,9 @@ async function loadCachedAvatarUrl(
   if (!response.ok) {
     throw new Error('头像缓存请求失败')
   }
+  if (response.headers.get('X-Avatar-Fallback') === '1') {
+    throw new Error('头像缓存回退默认图')
+  }
   const mediaType = response.headers.get('Content-Type') ?? ''
   if (!mediaType.startsWith('image/')) {
     throw new Error('头像响应不是图片')
@@ -133,6 +142,15 @@ async function loadCachedAvatarUrl(
   })
   await cache.put(request, cachedResponse.clone())
   return blobToDataUrl(blob)
+}
+
+function normalizeAvatarFetchUrl(sourceUrl: string): string {
+  const marker = '/api/public/avatar-cache/'
+  const markerIndex = sourceUrl.indexOf(marker)
+  if (markerIndex === -1) {
+    return sourceUrl
+  }
+  return sourceUrl.slice(markerIndex)
 }
 
 function avatarCacheRequest(sourceUrl: string): Request {

@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useEffect, useId, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 
 type AdminModalProps = {
   children: ReactNode
@@ -19,11 +19,20 @@ export function AdminModal({
   title,
 }: AdminModalProps) {
   const titleId = useId()
+  const dialogRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
     if (!isOpen) {
       return
     }
+
+    const previousActive = document.activeElement as HTMLElement | null
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
+    const focusTimer = window.requestAnimationFrame(() => {
+      dialogRef.current?.focus()
+    })
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
@@ -32,7 +41,12 @@ export function AdminModal({
     }
 
     window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    return () => {
+      window.cancelAnimationFrame(focusTimer)
+      window.removeEventListener('keydown', handleKeyDown)
+      document.body.style.overflow = previousOverflow
+      previousActive?.focus?.()
+    }
   }, [isOpen, onClose])
 
   if (!isOpen) {
@@ -53,7 +67,9 @@ export function AdminModal({
         aria-labelledby={titleId}
         aria-modal="true"
         className={className ? `admin-modal ${className}` : 'admin-modal'}
+        ref={dialogRef}
         role="dialog"
+        tabIndex={-1}
       >
         <div className="admin-modal__header">
           <div>

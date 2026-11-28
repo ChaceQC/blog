@@ -4,7 +4,9 @@ import { Check, MessageSquare, ShieldAlert, Trash2, X } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { publicErrorMessage } from '../../api/client.ts'
+import { useAdminFeedback } from '../../components/adminFeedbackContext.ts'
 import { ListPager } from '../../components/ListPager.tsx'
+import { StatusBadge, type StatusTone } from '../../components/StatusBadge.tsx'
 import {
   deleteAdminComment,
   listAdminComments,
@@ -32,6 +34,22 @@ const STATUS_LABELS = {
   deleted_by_admin: '管理员删除',
   spam: '垃圾',
 } as const
+
+const STATUS_TONES: Record<keyof typeof STATUS_LABELS, StatusTone> = {
+  pending: 'pending',
+  published: 'published',
+  rejected: 'rejected',
+  deleted_by_author: 'deleted',
+  deleted_by_admin: 'deleted',
+  spam: 'spam',
+}
+
+const ACTION_SUCCESS_LABELS: Record<AdminCommentReviewPayload['action'], string> = {
+  approve: '评论已通过并发布',
+  reject: '评论已拒绝',
+  spam: '已标记为垃圾评论',
+  delete: '评论已删除',
+}
 
 const COMMENT_REVIEW_PAGE_SIZE = 10
 
@@ -62,6 +80,7 @@ function leavesStatusFilter(
 export function AdminCommentsPage() {
   const queryClient = useQueryClient()
   const { session } = useAuth()
+  const { confirm, notify } = useAdminFeedback()
   const [statusFilter, setStatusFilter] =
     useState<AdminCommentStatusFilter>('pending')
   const [page, setPage] = useState(0)
@@ -100,23 +119,42 @@ export function AdminCommentsPage() {
       ) {
         setPage((current) => Math.max(0, current - 1))
       }
+      notify(
+        ACTION_SUCCESS_LABELS[payload.action],
+        payload.action === 'approve' ? 'success' : 'info',
+      )
       queryClient.invalidateQueries({ queryKey: ['admin-comments'] })
       queryClient.invalidateQueries({ queryKey: ['public-comments'] })
       queryClient.invalidateQueries({ queryKey: ['public-post'] })
       queryClient.invalidateQueries({ queryKey: ['public-posts'] })
+    },
+    onError: (caught) => {
+      notify(publicErrorMessage(caught, '评论操作失败，请稍后重试。'), 'error')
     },
   })
   const error = commentsQuery.error ?? reviewMutation.error
   const errorMessage = error
     ? publicErrorMessage(error, '评论审核暂时无法同步。')
     : null
+  const pendingCommentId = reviewMutation.isPending
+    ? reviewMutation.variables?.comment.id ?? null
+    : null
 
-  function runAction(
+  async function runAction(
     comment: AdminCommentItem,
     payload: AdminCommentReviewPayload,
   ) {
-    if (payload.action === 'delete' && !window.confirm('删除这条评论？')) {
-      return
+    if (payload.action === 'delete') {
+      const ok = await confirm({
+        title: `删除 ${comment.display_name} 的评论？`,
+        description: '删除后该评论将不再展示在对应文章下。',
+        confirmLabel: '确认删除',
+        cancelLabel: '取消',
+        tone: 'danger',
+      })
+      if (!ok) {
+        return
+      }
     }
     reviewMutation.mutate({ comment, payload })
   }
@@ -137,10 +175,12 @@ export function AdminCommentsPage() {
             </span>
             <small>{commentsQuery.data?.total ?? 0} 条</small>
           </div>
-          <div className="admin-tabs">
+          <div className="admin-tabs" role="tablist" aria-label="评论状态">
             {STATUS_TABS.map((tab) => (
               <button
+                aria-selected={statusFilter === tab.value}
                 key={tab.value}
+                role="tab"
                 type="button"
                 className={
                   statusFilter === tab.value ? 'admin-tab active' : 'admin-tab'
@@ -159,76 +199,98 @@ export function AdminCommentsPage() {
             {commentsQuery.data?.items.length === 0 ? (
               <p className="empty-state">没有需要处理的评论。</p>
             ) : null}
-            {commentsQuery.data?.items.map((comment) => (
-              <article className="comment-review-item" key={comment.id}>
-                <header>
-                  <strong>{comment.display_name}</strong>
-                  <span>{STATUS_LABELS[comment.status]}</span>
-                </header>
-                <p>{comment.body_text}</p>
-                <footer>
-                  <small>
-                    {comment.post_title} / #{comment.author_public_id} / 风险{' '}
-                    {comment.risk_hash_prefix}
-                  </small>
-                  <div className="comment-review-actions">
-                    {comment.status === 'pending' ? (
-                      <>
+            {commentsQuery.data?.items.map((comment) => {
+              const isItemBusy = pendingCommentId === comment.id
+              return (
+                <article
+                  className={
+                    isItemBusy
+                      ? 'comment-review-item comment-review-item--busy'
+                      : 'comment-review-item'
+                  }
+                  key={comment.id}
+                >
+                  <header>
+                    <strong>{comment.display_name}</strong>
+                    <StatusBadge tone={STATUS_TONES[comment.status]}>
+                      {STATUS_LABELS[comment.status]}
+                    </StatusBadge>
+                  </header>
+                  <p>{comment.body_text}</p>
+                  <footer>
+                    <small>
+                      {comment.post_title} · #{comment.author_public_id} · 风险{' '}
+                      {comment.risk_hash_prefix}
+                    </small>
+                    <div className="comment-review-actions">
+                      {comment.status === 'pending' ? (
+                        <>
+                          <button
+                            className="text-button text-button--sm"
+                            disabled={isItemBusy}
+                            type="button"
+                            onClick={() =>
+                              void runAction(comment, { action: 'approve' })
+                            }
+                          >
+                            <Check size={15} strokeWidth={1.8} aria-hidden="true" />
+                            通过
+                          </button>
+                          <button
+                            className="text-button text-button--secondary text-button--sm"
+                            disabled={isItemBusy}
+                            type="button"
+                            onClick={() =>
+                              void runAction(comment, {
+                                action: 'reject',
+                                reason_class: 'review_rejected',
+                              })
+                            }
+                          >
+                            <X size={15} strokeWidth={1.8} aria-hidden="true" />
+                            拒绝
+                          </button>
+                        </>
+                      ) : null}
+                      {comment.status !== 'spam' ? (
                         <button
+                          className="text-button text-button--ghost text-button--sm"
+                          disabled={isItemBusy}
                           type="button"
                           onClick={() =>
-                            runAction(comment, { action: 'approve' })
-                          }
-                        >
-                          <Check size={15} strokeWidth={1.8} aria-hidden="true" />
-                          通过
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runAction(comment, {
-                              action: 'reject',
-                              reason_class: 'review_rejected',
+                            void runAction(comment, {
+                              action: 'spam',
+                              reason_class: 'spam',
                             })
                           }
                         >
-                          <X size={15} strokeWidth={1.8} aria-hidden="true" />
-                          拒绝
+                          <ShieldAlert
+                            size={15}
+                            strokeWidth={1.8}
+                            aria-hidden="true"
+                          />
+                          垃圾
                         </button>
-                      </>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        runAction(comment, {
-                          action: 'spam',
-                          reason_class: 'spam',
-                        })
-                      }
-                    >
-                      <ShieldAlert
-                        size={15}
-                        strokeWidth={1.8}
-                        aria-hidden="true"
-                      />
-                      垃圾
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        runAction(comment, {
-                          action: 'delete',
-                          reason_class: 'admin_deleted',
-                        })
-                      }
-                    >
-                      <Trash2 size={15} strokeWidth={1.8} aria-hidden="true" />
-                      删除
-                    </button>
-                  </div>
-                </footer>
-              </article>
-            ))}
+                      ) : null}
+                      <button
+                        className="text-button text-button--danger text-button--sm"
+                        disabled={isItemBusy}
+                        type="button"
+                        onClick={() =>
+                          void runAction(comment, {
+                            action: 'delete',
+                            reason_class: 'admin_deleted',
+                          })
+                        }
+                      >
+                        <Trash2 size={15} strokeWidth={1.8} aria-hidden="true" />
+                        删除
+                      </button>
+                    </div>
+                  </footer>
+                </article>
+              )
+            })}
           </div>
           <ListPager
             page={page}
