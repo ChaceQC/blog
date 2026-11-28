@@ -4,6 +4,7 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import { publicErrorMessage } from '../../api/client.ts'
+import { CinnabarSeal } from '../../components/CinnabarSeal.tsx'
 import { ListPager } from '../../components/ListPager.tsx'
 import { PublicNotice } from '../../components/PublicNotice.tsx'
 import { PublicSkeletonList } from '../../components/PublicSkeleton.tsx'
@@ -188,6 +189,15 @@ export function LinksPage() {
         </div>
 
         <div className="site-exchange-card" aria-label="本站友链信息">
+          <CinnabarSeal
+            className="site-exchange-card__seal"
+            glyph="友"
+            size={32}
+            stamped={false}
+            tilt={-6}
+            title="友链名片"
+            variant="solid"
+          />
           <div className="site-exchange-card__head">
             <strong>本站信息</strong>
             <small>欢迎先将本站加入友链，点击单项即可复制</small>

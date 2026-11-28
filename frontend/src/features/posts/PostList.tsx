@@ -2,7 +2,7 @@ import { type CSSProperties } from 'react'
 import { Clock3, Eye, Heart, MessageCircle } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
-import { useScrollReveal } from '../../hooks/useMotion.ts'
+import { handlePaperWetMove, useScrollReveal } from '../../hooks/useMotion.ts'
 import {
   formatPostDate,
   formatPostWordCount,
@@ -44,7 +44,11 @@ export function PostList({
             <span className="post-row__index">
               {String(startIndex + index + 1).padStart(2, '0')}
             </span>
-            <div className="post-row__cover" aria-hidden="true">
+            <div
+              className="post-row__cover paper-print-frame"
+              aria-hidden="true"
+              onPointerMove={handlePaperWetMove}
+            >
               <img
                 alt=""
                 loading="lazy"

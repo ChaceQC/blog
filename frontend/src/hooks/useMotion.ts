@@ -45,8 +45,8 @@ export function useScrollReveal<T extends HTMLElement = HTMLDivElement>(
         }
       },
       {
-        rootMargin: '0px 0px -6% 0px',
-        threshold: 0.05,
+        rootMargin: '0px 0px -2% 0px',
+        threshold: 0.01,
       },
     )
 
@@ -77,4 +77,20 @@ export function handleSpotlightMove(event: ReactPointerEvent<HTMLElement>) {
   const y = event.clientY - rect.top
   target.style.setProperty('--spot-x', `${x.toFixed(1)}px`)
   target.style.setProperty('--spot-y', `${y.toFixed(1)}px`)
+}
+
+/**
+ * Updates CSS custom properties `--wet-x` and `--wet-y` on a matte paper cover
+ * container so hover gently wets and reveals color around the pointer.
+ */
+export function handlePaperWetMove(event: ReactPointerEvent<HTMLElement>) {
+  if (event.pointerType === 'touch') {
+    return
+  }
+  const target = event.currentTarget
+  const rect = target.getBoundingClientRect()
+  const x = event.clientX - rect.left
+  const y = event.clientY - rect.top
+  target.style.setProperty('--wet-x', `${x.toFixed(1)}px`)
+  target.style.setProperty('--wet-y', `${y.toFixed(1)}px`)
 }

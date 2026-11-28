@@ -13,6 +13,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
 import { publicErrorMessage } from '../../api/client.ts'
+import { CinnabarSeal } from '../../components/CinnabarSeal.tsx'
 import { PublicNotice } from '../../components/PublicNotice.tsx'
 import { PublicSkeletonList } from '../../components/PublicSkeleton.tsx'
 import { handleSpotlightMove, useScrollReveal } from '../../hooks/useMotion.ts'
@@ -109,7 +110,18 @@ export function HomePage() {
             src={profile.avatarUrl}
             alt={`${profile.owner} 的头像`}
           />
-          <span className="hero-eyebrow">{profile.title} · {profile.owner}</span>
+          <span className="hero-eyebrow-row">
+            <span className="hero-eyebrow">{profile.title} · {profile.owner}</span>
+            <CinnabarSeal
+              className="hero-eyebrow-seal"
+              glyph={Array.from(profile.owner || profile.title)[0] ?? '余'}
+              size={22}
+              stamped={false}
+              tilt={-6}
+              title={profile.owner}
+              variant="outline"
+            />
+          </span>
           <h1>{profile.description}</h1>
           <p className="hero-quote">{profile.quote}</p>
           <div className="hero-actions">
@@ -215,6 +227,15 @@ export function HomePage() {
           </div>
 
           <div className="note-panel note-panel--letter reveal-target" data-reveal style={{ '--reveal-delay': '130ms' } as CSSProperties}>
+            <CinnabarSeal
+              className="note-panel--letter__seal"
+              glyph="信"
+              size={30}
+              stamped={false}
+              tilt={-7}
+              title="书信与友链"
+              variant="solid"
+            />
             <div className="section-heading section-heading--stacked">
               <small>LETTERS</small>
               <span>来信与友链</span>

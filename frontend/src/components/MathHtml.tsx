@@ -89,6 +89,27 @@ export function MathHtml({
     onHeadingsReadyRef.current?.(headings)
 
     const cleanups: Array<() => void> = []
+
+    // Hand-brushed seeded cinnabar strokes for prose blockquotes & inline links
+    container.querySelectorAll<HTMLElement>('blockquote').forEach((quote, index) => {
+      const seed = hashProseSeed(`${quote.textContent?.slice(0, 48) ?? ''}-${index}`)
+      quote.dataset.inkSeed = String(seed)
+      quote.style.setProperty('--prose-quote-brush', `url("${buildQuoteBrushDataUri(seed)}")`)
+    })
+
+    container.querySelectorAll<HTMLAnchorElement>('a').forEach((link, index) => {
+      if (link.closest('pre, code')) {
+        return
+      }
+      const text = link.textContent?.trim() ?? ''
+      if (!text) {
+        return
+      }
+      const seed = hashProseSeed(`${text.slice(0, 36)}-${link.getAttribute('href') ?? ''}-${index}`)
+      link.dataset.inkUnderline = String(seed)
+      link.style.setProperty('--prose-link-brush', `url("${buildLinkBrushDataUri(seed)}")`)
+    })
+
     if (enhanceCodeBlocks) {
       container.querySelectorAll<HTMLPreElement>('pre').forEach((pre) => {
         if (pre.parentElement?.classList.contains('prose-code-block')) {
@@ -112,6 +133,11 @@ export function MathHtml({
         copyBtn.className = 'prose-code-block__copy'
         copyBtn.textContent = '复制'
 
+        const seal = document.createElement('span')
+        seal.className = 'prose-code-block__seal'
+        seal.setAttribute('aria-hidden', 'true')
+        seal.textContent = '录'
+
         let timer = 0
         const handleCopy = async () => {
           const codeText = codeNode?.textContent ?? pre.textContent ?? ''
@@ -119,6 +145,7 @@ export function MathHtml({
             await navigator.clipboard.writeText(codeText)
             copyBtn.textContent = '已复制'
             copyBtn.dataset.copied = 'true'
+            wrapper.dataset.sealed = 'true'
           } catch {
             copyBtn.textContent = '复制失败'
           }
@@ -126,6 +153,7 @@ export function MathHtml({
           timer = window.setTimeout(() => {
             copyBtn.textContent = '复制'
             delete copyBtn.dataset.copied
+            delete wrapper.dataset.sealed
           }, 1800)
         }
         copyBtn.addEventListener('click', handleCopy)
@@ -136,7 +164,7 @@ export function MathHtml({
 
         toolbar.append(langLabel, copyBtn)
         pre.parentNode?.insertBefore(wrapper, pre)
-        wrapper.append(toolbar, pre)
+        wrapper.append(toolbar, pre, seal)
       })
     }
 
@@ -193,4 +221,39 @@ function apiResourceUrl(path: string): string {
     return `${apiBase}/${path.slice('api/'.length)}`
   }
   return path
+}
+
+function hashProseSeed(input: string): number {
+  let hash = 2166136261
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0) % 997 + 1
+}
+
+function seededWave(seed: number, step: number, amp: number): number {
+  return Math.sin(seed * 1.73 + step * 2.11) * amp
+}
+
+function buildQuoteBrushDataUri(seed: number): string {
+  const x0 = (3.4 + seededWave(seed, 1, 0.7)).toFixed(2)
+  const x1 = (3.6 + seededWave(seed, 2, 1.1)).toFixed(2)
+  const x2 = (3.3 + seededWave(seed, 3, 1.0)).toFixed(2)
+  const x3 = (3.5 + seededWave(seed, 4, 0.8)).toFixed(2)
+  const dry1 = (4.3 + seededWave(seed, 5, 0.8)).toFixed(2)
+  const dry2 = (2.8 + seededWave(seed, 6, 0.8)).toFixed(2)
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 100' preserveAspectRatio='none'><path d='M${x0} 2 C${x1} 26, ${x2} 62, ${x3} 98' fill='none' stroke='#c56473' stroke-width='2.6' stroke-linecap='round' stroke-opacity='0.64'/><path d='M${dry1} 8 C${dry2} 38, ${x1} 68, ${dry1} 91' fill='none' stroke='#a64953' stroke-width='1.05' stroke-linecap='round' stroke-opacity='0.34'/></svg>`
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`
+}
+
+function buildLinkBrushDataUri(seed: number): string {
+  const y0 = (6.2 + seededWave(seed, 1, 0.9)).toFixed(2)
+  const y1 = (5.4 + seededWave(seed, 2, 1.4)).toFixed(2)
+  const y2 = (6.6 + seededWave(seed, 3, 1.3)).toFixed(2)
+  const y3 = (5.8 + seededWave(seed, 4, 0.9)).toFixed(2)
+  const d1 = (7.2 + seededWave(seed, 5, 0.8)).toFixed(2)
+  const d2 = (4.8 + seededWave(seed, 6, 0.9)).toFixed(2)
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 10' preserveAspectRatio='none'><path d='M2 ${y0} C 36 ${y1}, 82 ${y2}, 118 ${y3}' fill='none' stroke='#c56473' stroke-width='2.9' stroke-linecap='round' stroke-opacity='0.34'/><path d='M6 ${d1} C 42 ${d2}, 86 ${y0}, 114 ${d1}' fill='none' stroke='#b55262' stroke-width='1.15' stroke-linecap='round' stroke-opacity='0.24'/></svg>`
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`
 }

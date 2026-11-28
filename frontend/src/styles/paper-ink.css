@@ -1,0 +1,471 @@
+/* ============================================================================
+ * Paper & Ink Media Effects (纸墨媒介特效)
+ * Unified with the Yohaku rice-paper palette and SelectionHighlight watercolor
+ * language: canvas rain, smooth canvas ink bloom, cinnabar stone seal, matte
+ * paper print covers with wet-ink reveal, and hand-brushed prose annotations.
+ * ============================================================================ */
+
+/* Make sure .public-shell creates a clean stacking layer above background rain
+ * while body keeps the rice-paper base below z-index 0. */
+.public-shell {
+  position: relative;
+  z-index: 1;
+}
+
+/* 1. Ambient Canvas Rain Layer — sits directly over body paper, below content */
+.paper-rain-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.96;
+  transition: opacity var(--dur-slow) var(--ease-out-quart);
+}
+
+.paper-rain-canvas--subtle {
+  opacity: 0.78;
+}
+
+/* Ensure main content & footer sit cleanly above the z-index: 0 rain canvas */
+.public-shell > main,
+.public-shell > .site-footer {
+  position: relative;
+  z-index: 1;
+}
+
+body.rain-atmosphere-active.public-home-mode::before {
+  /* When live canvas rain is active, keep only the fine rice-paper grain */
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23g)' opacity='0.032'/%3E%3C/svg%3E");
+  background-size: 140px 140px;
+}
+
+/* Rain / quiet-paper toggle in footer */
+.paper-atmosphere-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: rgba(254, 254, 251, 0.74);
+  color: var(--color-neutral-6);
+  font-size: 0.78rem;
+  line-height: 1;
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+.paper-atmosphere-toggle:hover {
+  border-color: rgba(197, 100, 115, 0.32);
+  color: var(--color-neutral-10);
+}
+
+.paper-atmosphere-toggle.is-active {
+  border-color: rgba(61, 104, 150, 0.28);
+  background: rgba(61, 104, 150, 0.06);
+  color: var(--color-info);
+}
+
+.paper-atmosphere-toggle:focus-visible {
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(197, 100, 115, 0.22);
+}
+
+/* 2. Click Ink Bloom Canvas (60fps, zero SVG filter overhead) */
+.ink-bloom-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 2147482900;
+  pointer-events: none;
+}
+
+/* 3. Cinnabar Stone Seal (朱砂小印) */
+.cinnabar-seal {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--seal-size, 36px);
+  height: var(--seal-size, 36px);
+  flex-shrink: 0;
+  color: #b84a5a;
+  mix-blend-mode: multiply;
+  opacity: 0.88;
+  transform: rotate(var(--seal-tilt, -4deg));
+  user-select: none;
+  pointer-events: auto;
+  transition:
+    opacity var(--dur-base) var(--ease-out-quart),
+    transform var(--dur-base) var(--ease-out-quart);
+}
+
+.cinnabar-seal:hover {
+  opacity: 1;
+  transform: rotate(calc(var(--seal-tilt, -4deg) + 2deg)) scale(1.05);
+}
+
+.cinnabar-seal--stamped {
+  animation: cinnabar-seal-press 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cinnabar-seal__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.cinnabar-seal__glyph {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+@keyframes cinnabar-seal-press {
+  0% {
+    opacity: 0;
+    transform: rotate(calc(var(--seal-tilt, -4deg) - 6deg)) scale(1.36);
+  }
+
+  55% {
+    opacity: 0.98;
+    transform: rotate(var(--seal-tilt, -4deg)) scale(0.95);
+  }
+
+  100% {
+    opacity: 0.88;
+    transform: rotate(var(--seal-tilt, -4deg)) scale(1);
+  }
+}
+
+/* Hero subtle signature seal beside eyebrow */
+.hero-eyebrow-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hero-eyebrow-seal {
+  opacity: 0.78;
+}
+
+.post-detail__endcap {
+  position: relative;
+  overflow: hidden;
+  /* Letterpress stationery feel */
+  background:
+    radial-gradient(
+      circle at 96% 18%,
+      rgba(197, 100, 115, 0.065),
+      transparent 44%
+    ),
+    rgba(249, 248, 245, 0.86);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 rgba(20, 19, 18, 0.04);
+}
+
+.post-detail__endcap::before {
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 20px;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    rgba(197, 100, 115, 0.42) 0%,
+    rgba(197, 100, 115, 0.16) 38%,
+    transparent 82%
+  );
+  content: "";
+  pointer-events: none;
+}
+
+.post-detail__endcap-seals {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Stationery letterpress & subtle corner seal on musing/letter panels */
+.note-panel--letter {
+  position: relative;
+  padding: 18px 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background:
+    repeating-linear-gradient(
+      180deg,
+      transparent 0,
+      transparent 29px,
+      rgba(20, 19, 18, 0.036) 29px,
+      rgba(20, 19, 18, 0.036) 30px
+    ),
+    rgba(249, 248, 245, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 -1px 0 rgba(20, 19, 18, 0.04);
+}
+
+.note-panel--letter__seal {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  opacity: 0.72;
+}
+
+.note-panel--letter:hover .note-panel--letter__seal {
+  opacity: 0.96;
+}
+
+/* Site exchange card stationery detail */
+.site-exchange-card {
+  position: relative;
+  background:
+    radial-gradient(
+      circle at 95% 12%,
+      rgba(197, 100, 115, 0.065),
+      transparent 38%
+    ),
+    rgba(249, 248, 245, 0.82);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 -1px 0 rgba(20, 19, 18, 0.04);
+}
+
+.site-exchange-card__seal {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  opacity: 0.72;
+}
+
+/* 4. Matte Paper Print Cover with Wet-Ink Reveal (纸本印刷显影) */
+.paper-print-frame {
+  position: relative;
+  isolation: isolate;
+}
+
+.paper-print-frame > img {
+  filter: saturate(0.58) contrast(0.92) sepia(0.14) brightness(1.03);
+  transition:
+    filter 420ms var(--ease-out-quart),
+    transform 420ms var(--ease-out-quart);
+}
+
+/* Fine rice-paper grain + muted warm paper veil printed onto the photo */
+.paper-print-frame::before {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  content: "";
+  pointer-events: none;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23p)' opacity='0.18'/%3E%3C/svg%3E"),
+    linear-gradient(
+      145deg,
+      rgba(254, 254, 251, 0.22),
+      rgba(240, 239, 235, 0.16)
+    );
+  mix-blend-mode: multiply;
+  opacity: 0.92;
+  transition: opacity 380ms var(--ease-out-quart);
+}
+
+/* Wet-paper circular color bloom following cursor inside cover */
+.paper-print-frame::after {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  content: "";
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    118px circle at var(--wet-x, 50%) var(--wet-y, 50%),
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(197, 100, 115, 0.12) 44%,
+    transparent 74%
+  );
+  mix-blend-mode: soft-light;
+  transition: opacity 320ms var(--ease-out-quart);
+}
+
+.post-row:hover .paper-print-frame > img,
+.paper-print-frame:hover > img,
+.paper-print-frame:focus-visible > img {
+  filter: saturate(1.06) contrast(1.03) sepia(0) brightness(1);
+}
+
+.post-row:hover .paper-print-frame::before,
+.paper-print-frame:hover::before,
+.paper-print-frame:focus-visible::before {
+  opacity: 0.14;
+}
+
+.post-row:hover .paper-print-frame::after,
+.paper-print-frame:hover::after {
+  opacity: 1;
+}
+
+/* 5. Hand-Brushed Prose Annotations (正文朱批 / 干笔圈点 / 压痕) */
+.post-prose blockquote,
+.content-preview blockquote {
+  position: relative;
+  padding: 10px 14px 10px 20px;
+  border-left: 0;
+  border-radius: 0 10px 10px 0;
+  background: linear-gradient(
+    90deg,
+    rgba(197, 100, 115, 0.055) 0%,
+    rgba(249, 248, 245, 0.62) 38%,
+    transparent 100%
+  );
+  color: var(--color-neutral-7);
+}
+
+/* Hand-brushed vertical cinnabar stroke along left edge of blockquotes */
+.post-prose blockquote::before,
+.content-preview blockquote::before {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  width: 6px;
+  content: "";
+  pointer-events: none;
+  background: var(--prose-quote-brush) center / 100% 100% no-repeat;
+  opacity: 0.92;
+}
+
+/* Fallback brush SVG data URI when MathHtml hasn't stamped a custom seeded stroke */
+.post-prose blockquote:not([data-ink-seed])::before,
+.content-preview blockquote:not([data-ink-seed])::before {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 100' preserveAspectRatio='none'%3E%3Cpath d='M3.2 2 C4.9 22, 1.8 46, 3.8 70 C4.8 82, 2.7 92, 3.6 98' fill='none' stroke='%23c56473' stroke-width='2.7' stroke-linecap='round' stroke-opacity='0.68'/%3E%3Cpath d='M4.5 8 C3.1 30, 5.2 58, 3.3 88' fill='none' stroke='%23a64953' stroke-width='1.1' stroke-linecap='round' stroke-opacity='0.36'/%3E%3C/svg%3E")
+    center / 100% 100% no-repeat;
+}
+
+/* Dry-brush cinnabar underline for prose links and emphasis marks */
+.post-prose mark,
+.content-preview mark {
+  padding: 0.04em 0.24em;
+  border-radius: 4px;
+  background:
+    linear-gradient(
+      104deg,
+      rgba(197, 100, 115, 0) 0.9%,
+      rgba(197, 100, 115, 0.22) 2.4%,
+      rgba(197, 100, 115, 0.14) 50%,
+      rgba(197, 100, 115, 0.24) 96%,
+      rgba(197, 100, 115, 0.05) 99%
+    );
+  color: var(--color-neutral-10);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* Hand-drawn cinnabar wave rule for prose horizontal dividers */
+.post-prose hr,
+.content-preview hr {
+  height: 12px;
+  margin: 10px 0;
+  border: 0;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 12' preserveAspectRatio='none'%3E%3Cpath d='M12 6.5 Q 92 4.2, 180 6.1 T 348 5.6' fill='none' stroke='%2324231f' stroke-opacity='0.16' stroke-width='1.1' stroke-linecap='round'/%3E%3Ccircle cx='180' cy='6' r='2.1' fill='%23c56473' fill-opacity='0.64'/%3E%3Ccircle cx='168' cy='6.1' r='1.1' fill='%23c56473' fill-opacity='0.36'/%3E%3Ccircle cx='192' cy='5.9' r='1.1' fill='%23c56473' fill-opacity='0.36'/%3E%3C/svg%3E")
+    center / min(360px, 100%) 12px no-repeat;
+}
+
+/* Subtle cinnabar brush underline beneath prose links (seeded wave when annotated) */
+.post-prose a[data-ink-underline],
+.content-preview a[data-ink-underline] {
+  background-image: var(--prose-link-brush);
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  background-size: 100% 0.44em;
+  padding-bottom: 0.14em;
+}
+
+.post-prose a[data-ink-underline]:hover,
+.content-preview a[data-ink-underline]:hover {
+  background-image:
+    var(--prose-link-brush),
+    linear-gradient(
+      to top,
+      var(--article-link-mark-hover) 0%,
+      var(--article-link-mark-hover) 100%
+    );
+  background-size: 100% 0.44em, 100% 100%;
+}
+
+/* Code copy subtle cinnabar stamp flash */
+.prose-code-block {
+  position: relative;
+}
+
+.prose-code-block__seal {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1.5px solid rgba(184, 74, 90, 0.78);
+  border-radius: 4px;
+  color: #b84a5a;
+  font-family: var(--font-serif);
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  opacity: 0;
+  transform: rotate(-8deg) scale(1.25);
+  transition:
+    opacity 200ms var(--ease-out-quart),
+    transform 260ms var(--ease-out-quart);
+}
+
+.prose-code-block[data-sealed="true"] .prose-code-block__seal {
+  opacity: 0.86;
+  transform: rotate(-5deg) scale(1);
+}
+
+/* Subtle letterpress highlight on Hero & Article H1 */
+.hero-section h1,
+.page-heading h1 {
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+/* Respect reduced motion & print */
+@media (prefers-reduced-motion: reduce) {
+  .paper-rain-canvas,
+  .ink-bloom-canvas {
+    display: none;
+  }
+
+  .cinnabar-seal--stamped {
+    animation: none;
+  }
+}
+
+@media print {
+  .paper-rain-canvas,
+  .ink-bloom-canvas,
+  .paper-atmosphere-toggle {
+    display: none !important;
+  }
+
+  .paper-print-frame > img {
+    filter: none !important;
+  }
+
+  .paper-print-frame::before,
+  .paper-print-frame::after {
+    display: none !important;
+  }
+}

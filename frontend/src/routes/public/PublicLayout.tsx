@@ -1,6 +1,8 @@
 import {
   BookOpen,
+  CloudRain,
   Compass,
+  Feather,
   FileText,
   FolderOpen,
   Link as LinkIcon,
@@ -16,10 +18,25 @@ import {
   isRateLimitError,
   RATE_LIMIT_MESSAGE,
 } from '../../api/client.ts'
+import { InkClickBloom } from '../../components/InkClickBloom.tsx'
+import { PaperRainCanvas } from '../../components/PaperRainCanvas.tsx'
 import { getPublicSiteProfile } from '../../features/settings/api.ts'
 import { siteSettings } from '../../features/settings/siteSettings.ts'
 
 const RATE_LIMIT_NOTICE_VISIBLE_MS = 8_000
+const RAIN_PREFERENCE_KEY = 'blog:paper-rain-enabled'
+
+function readInitialRainPreference(): boolean {
+  if (typeof window === 'undefined') {
+    return true
+  }
+  try {
+    const stored = window.localStorage.getItem(RAIN_PREFERENCE_KEY)
+    return stored === null ? true : stored === '1'
+  } catch {
+    return true
+  }
+}
 
 type NavIndicatorStyle = {
   left: number
@@ -32,6 +49,7 @@ export function PublicLayout() {
   const { pathname } = useLocation()
   const [rateLimitNoticeUntil, setRateLimitNoticeUntil] = useState(0)
   const [isHeaderCompact, setIsHeaderCompact] = useState(false)
+  const [rainEnabled, setRainEnabled] = useState(readInitialRainPreference)
   const navRef = useRef<HTMLElement | null>(null)
   const [indicator, setIndicator] = useState<NavIndicatorStyle>({
     left: 0,
@@ -112,6 +130,18 @@ export function PublicLayout() {
   }, [pathname])
 
   useEffect(() => {
+    document.body.classList.toggle('rain-atmosphere-active', rainEnabled)
+    try {
+      window.localStorage.setItem(RAIN_PREFERENCE_KEY, rainEnabled ? '1' : '0')
+    } catch {
+      // Ignore storage quota / privacy mode restrictions
+    }
+    return () => {
+      document.body.classList.remove('rain-atmosphere-active')
+    }
+  }, [rainEnabled])
+
+  useEffect(() => {
     const showRecentRateLimitNotice = () => {
       setRateLimitNoticeUntil(Date.now() + RATE_LIMIT_NOTICE_VISIBLE_MS)
     }
@@ -154,6 +184,11 @@ export function PublicLayout() {
 
   return (
     <div className="public-shell">
+      <PaperRainCanvas
+        enabled={rainEnabled}
+        mode={pathname === '/' ? 'home' : 'subtle'}
+      />
+      <InkClickBloom enabled />
       <a className="skip-link" href="#public-main">
         跳到正文内容
       </a>
@@ -245,6 +280,24 @@ export function PublicLayout() {
           <span>© {new Date().getFullYear()} {owner}</span>
         </div>
         <div className="site-footer__links">
+          <button
+            aria-pressed={rainEnabled}
+            className={
+              rainEnabled
+                ? 'paper-atmosphere-toggle is-active'
+                : 'paper-atmosphere-toggle'
+            }
+            onClick={() => setRainEnabled((current) => !current)}
+            title={rainEnabled ? '切换为静纸背景' : '开启细雨纸面氛围'}
+            type="button"
+          >
+            {rainEnabled ? (
+              <CloudRain size={13} strokeWidth={1.8} aria-hidden="true" />
+            ) : (
+              <Feather size={13} strokeWidth={1.8} aria-hidden="true" />
+            )}
+            <span>{rainEnabled ? '听雨' : '静纸'}</span>
+          </button>
           <Link to="/posts">文章归档</Link>
           <Link to="/links">友链</Link>
           <Link to="/sites">站点目录</Link>

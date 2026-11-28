@@ -23,8 +23,10 @@ import {
   isRateLimitError,
   publicErrorMessage,
 } from '../../api/client.ts'
+import { CinnabarSeal } from '../../components/CinnabarSeal.tsx'
 import { MathHtml, type ProseHeading } from '../../components/MathHtml.tsx'
 import { PublicArticleSkeleton } from '../../components/PublicSkeleton.tsx'
+import { handlePaperWetMove } from '../../hooks/useMotion.ts'
 import {
   getPublicPost,
   listPublicCategories,
@@ -69,6 +71,7 @@ export function PostDetailPage() {
   const [isCoverExpanded, setIsCoverExpanded] = useState(false)
   const [showBackTop, setShowBackTop] = useState(false)
   const [readingProgress, setReadingProgress] = useState(0)
+  const [finishedReadSlug, setFinishedReadSlug] = useState<string | null>(null)
   const [likeBurstKey, setLikeBurstKey] = useState(0)
   const recordedViewSlugRef = useRef<string | null>(null)
   const tocListRef = useRef<HTMLOListElement | null>(null)
@@ -175,15 +178,18 @@ export function PostDetailPage() {
       const scrollTop = window.scrollY
       const scrollable =
         document.documentElement.scrollHeight - window.innerHeight
+      const progress =
+        scrollable > 0 ? Math.min(100, Math.max(0, (scrollTop / scrollable) * 100)) : 0
       setShowBackTop(scrollTop > 420)
-      setReadingProgress(
-        scrollable > 0 ? Math.min(100, Math.max(0, (scrollTop / scrollable) * 100)) : 0,
-      )
+      setReadingProgress(progress)
+      if (progress >= 94 || (scrollable <= 120 && scrollTop >= 0)) {
+        setFinishedReadSlug((current) => (current === slug ? current : slug))
+      }
     }
     handleScroll()
     window.addEventListener('scroll', handleScroll, { passive: true })
     return () => window.removeEventListener('scroll', handleScroll)
-  }, [])
+  }, [slug])
 
   useEffect(() => {
     if (headings.length === 0) {
@@ -414,8 +420,9 @@ export function PostDetailPage() {
             {hasCustomCover ? (
               <button
                 aria-label="放大查看封面图"
-                className="post-detail__cover-thumb"
+                className="post-detail__cover-thumb paper-print-frame"
                 onClick={() => setIsCoverExpanded(true)}
+                onPointerMove={handlePaperWetMove}
                 title="点击查看大图"
                 type="button"
               >
@@ -436,6 +443,27 @@ export function PostDetailPage() {
                 <small>可以点个赞，或者在下面留一句话。</small>
               </div>
               <div className="post-detail__endcap-actions">
+                <span className="post-detail__endcap-seals">
+                  {finishedReadSlug === slug ? (
+                    <CinnabarSeal
+                      glyph="阅"
+                      size={34}
+                      tilt={-6}
+                      title="已阅此篇"
+                      variant="solid"
+                    />
+                  ) : null}
+                  {liked ? (
+                    <CinnabarSeal
+                      glyph="善"
+                      key={`liked-seal-${likeBurstKey}`}
+                      size={34}
+                      tilt={5}
+                      title="已赞同"
+                      variant="outline"
+                    />
+                  ) : null}
+                </span>
                 <button
                   type="button"
                   className={liked ? 'post-like-button is-liked' : 'post-like-button'}
