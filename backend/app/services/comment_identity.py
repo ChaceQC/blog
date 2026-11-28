@@ -2,11 +2,15 @@ from dataclasses import dataclass
 from hashlib import sha256
 from hmac import compare_digest
 from hmac import new as hmac_new
-from ipaddress import ip_address, ip_network
 from json import dumps
 from secrets import token_urlsafe
 
 from app.schemas.content import VisitorFingerprint
+from app.services.visitor_fingerprint import (
+    build_fingerprint_payload,
+    build_risk_fingerprint_payload,
+    build_risk_signal_payload,
+)
 
 
 @dataclass(frozen=True)
@@ -54,25 +58,8 @@ class CommentIdentityService:
             "comment:author",
             author_secret_proof,
         )
-        fingerprint_payload = {
-            "browser_hash": fingerprint.browser_hash,
-            "composite_hash": fingerprint.composite_hash,
-            "device_hash": fingerprint.device_hash,
-            "language": fingerprint.language,
-            "platform": fingerprint.platform,
-            "screen": fingerprint.screen,
-            "timezone": fingerprint.timezone,
-            "version": fingerprint.version,
-        }
-        risk_fingerprint_payload = {
-            "browser_hash": fingerprint.browser_hash,
-            "device_hash": fingerprint.device_hash,
-            "language": fingerprint.language,
-            "platform": fingerprint.platform,
-            "screen": fingerprint.screen,
-            "timezone": fingerprint.timezone,
-            "version": fingerprint.version,
-        }
+        fingerprint_payload = build_fingerprint_payload(fingerprint)
+        risk_fingerprint_payload = build_risk_fingerprint_payload(fingerprint)
         fingerprint_hash = self._hmac_json(
             "comment:fingerprint",
             fingerprint_payload,
@@ -83,12 +70,13 @@ class CommentIdentityService:
         )
         risk_hash = self._hmac_json(
             "comment:risk",
-            {
-                "accept_language": _short_text(accept_language, 96),
-                "ip_prefix": _ip_prefix(client_ip),
-                "risk_fingerprint_hash": risk_fingerprint_hash,
-                "user_agent": _short_text(user_agent, 256),
-            },
+            build_risk_signal_payload(
+                client_ip=client_ip,
+                user_agent=user_agent,
+                accept_language=accept_language,
+                risk_fingerprint_hash=risk_fingerprint_hash,
+                version=fingerprint.version,
+            ),
         )
         author_public_id = self._hmac_text(
             "comment:public",
@@ -116,21 +104,3 @@ class CommentIdentityService:
             sort_keys=True,
         )
         return self._hmac_text(namespace, canonical)
-
-
-def _ip_prefix(value: str | None) -> str:
-    if not value:
-        return "unknown"
-    try:
-        parsed = ip_address(value)
-    except ValueError:
-        return "invalid"
-    if parsed.version == 4:
-        return str(ip_network(f"{parsed}/24", strict=False).network_address)
-    return str(ip_network(f"{parsed}/48", strict=False).network_address)
-
-
-def _short_text(value: str | None, limit: int) -> str | None:
-    if value is None:
-        return None
-    return value[:limit]
