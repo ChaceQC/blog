@@ -1,6 +1,8 @@
+import { type CSSProperties } from 'react'
 import { Clock3, Eye, Heart, MessageCircle } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
+import { useScrollReveal } from '../../hooks/useMotion.ts'
 import {
   formatPostDate,
   formatPostWordCount,
@@ -24,14 +26,21 @@ export function PostList({
   categorySlugByName,
   tagSlugByName,
 }: PostListProps) {
+  const revealRef = useScrollReveal<HTMLDivElement>([posts.length, startIndex])
+
   return (
-    <div className="post-list">
+    <div className="post-list" ref={revealRef}>
       {posts.map((post, index) => {
         const categories = publicTaxonomyLabels(post.category_names)
         const tags = publicTaxonomyLabels(post.tag_names)
 
         return (
-          <article className="post-row" key={post.id}>
+          <article
+            className="post-row reveal-target"
+            data-reveal
+            key={post.id}
+            style={{ '--reveal-delay': `${Math.min(index * 45, 225)}ms` } as CSSProperties}
+          >
             <span className="post-row__index">
               {String(startIndex + index + 1).padStart(2, '0')}
             </span>

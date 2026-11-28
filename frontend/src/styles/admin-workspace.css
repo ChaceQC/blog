@@ -230,7 +230,7 @@
   border: 0;
   background: transparent;
   box-shadow: none;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.86rem;
 }
 
@@ -274,7 +274,7 @@
 .content-form .editor-markdown-input {
   min-height: 340px;
   line-height: 1.75;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", monospace;
+  font-family: var(--font-mono);
   font-size: 0.92rem;
 }
 
@@ -495,17 +495,4 @@
 
 .admin-confirm__actions .text-button {
   margin-top: 0;
-}
-
-.icon-spin {
-  animation: admin-spin 800ms linear infinite;
-}
-
-@keyframes admin-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
 }

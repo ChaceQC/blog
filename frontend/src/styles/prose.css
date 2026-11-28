@@ -11,9 +11,17 @@
 
 .reading-progress span {
   display: block;
+  width: 100%;
   height: 100%;
-  background: var(--color-accent);
-  transition: width 90ms linear;
+  background: linear-gradient(
+    90deg,
+    rgba(197, 100, 115, 0.72),
+    var(--color-accent)
+  );
+  box-shadow: 0 0 8px rgba(197, 100, 115, 0.35);
+  transform-origin: left center;
+  will-change: transform;
+  transition: transform 110ms linear;
 }
 
 .post-reading-layout {
@@ -47,6 +55,47 @@
   overflow-y: auto;
   padding-left: 14px;
   border-left: 1px solid var(--color-border);
+}
+
+.post-toc__collapse,
+.post-toc__branch-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 260ms var(--ease-out-quart),
+    opacity 200ms var(--ease-standard);
+}
+
+.post-toc__collapse.is-open,
+.post-toc__branch-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.post-toc__collapse-inner,
+.post-toc__branch-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.post-toc__list {
+  position: relative;
+}
+
+.post-toc__active-rail {
+  position: absolute;
+  left: -15px;
+  top: 0;
+  width: 2px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  pointer-events: none;
+  will-change: transform, height, opacity;
+  transition:
+    transform 260ms var(--ease-out-quart),
+    height 240ms var(--ease-out-quart),
+    opacity var(--dur-fast) var(--ease-standard);
 }
 
 .post-toc__header {
@@ -126,6 +175,14 @@
   height: 20px;
   margin-top: 1px;
   padding: 0;
+}
+
+.post-toc__branch-toggle svg {
+  transition: transform 200ms var(--ease-out-quart);
+}
+
+.post-toc__branch-toggle.is-expanded svg {
+  transform: rotate(90deg);
 }
 
 .post-toc__branch-spacer {
@@ -208,10 +265,6 @@
   color: var(--color-neutral-10);
 }
 
-.post-action-pill--toc-mobile {
-  display: none;
-}
-
 .post-toc-sheet-overlay {
   position: fixed;
   z-index: 120;
@@ -222,6 +275,7 @@
   padding: 20px;
   background: rgba(20, 19, 18, 0.36);
   backdrop-filter: blur(8px);
+  animation: modal-backdrop-in 180ms var(--ease-standard) both;
 }
 
 .post-toc-sheet {
@@ -235,6 +289,7 @@
   border-radius: 14px;
   background: rgba(254, 254, 251, 0.98);
   box-shadow: 0 24px 64px rgba(20, 19, 18, 0.22);
+  animation: sheet-slide-up 280ms var(--ease-out-quart) both;
 }
 
 .post-toc-sheet__header {
@@ -338,6 +393,7 @@
   padding: 32px;
   background: rgba(20, 19, 18, 0.56);
   backdrop-filter: blur(8px);
+  animation: modal-backdrop-in 200ms var(--ease-standard) both;
 }
 
 .post-cover-lightbox img {
@@ -346,6 +402,7 @@
   border-radius: 12px;
   box-shadow: 0 24px 72px rgba(0, 0, 0, 0.32);
   object-fit: contain;
+  animation: lightbox-img-in 260ms var(--ease-out-quart) both;
 }
 
 .post-cover-lightbox__close {
@@ -360,6 +417,7 @@
   gap: 10px 14px;
   color: var(--color-neutral-6);
   font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .post-detail__meta span,
@@ -378,6 +436,14 @@
 
 .post-detail__meta-link:hover {
   color: var(--color-accent);
+}
+
+.post-detail__afterword {
+  display: grid;
+  gap: 28px;
+  margin-top: 12px;
+  padding-top: 28px;
+  border-top: 1px solid var(--color-border);
 }
 
 .post-detail__endcap {
@@ -446,6 +512,7 @@
 
 .post-action-pill,
 .post-like-button {
+  position: relative;
   display: inline-flex;
   min-height: 40px;
   align-items: center;
@@ -459,17 +526,45 @@
   backdrop-filter: blur(12px);
   cursor: pointer;
   font: inherit;
+  font-variant-numeric: tabular-nums;
   padding: 0 13px;
   transition:
-    border-color 160ms ease,
-    color 160ms ease,
-    background-color 160ms ease,
-    transform 160ms ease;
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-base) var(--ease-out-quart),
+    transform var(--dur-base) var(--ease-out-quart);
 }
 
 .post-action-pill--icon {
   width: 40px;
   padding: 0;
+}
+
+.post-action-pill--toc-mobile {
+  display: none;
+}
+
+.post-action-pill--back-top {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, 10px, 0) scale(0.92);
+  transition:
+    opacity var(--dur-base) var(--ease-out-quart),
+    transform var(--dur-base) var(--ease-out-quart),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard);
+}
+
+.post-action-pill--back-top.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.post-action-pill--back-top.is-visible:hover {
+  transform: translate3d(0, -2px, 0) scale(1);
 }
 
 .post-action-pill:hover,
@@ -485,6 +580,45 @@
   color: var(--color-accent);
 }
 
+.post-like-button.is-liked .post-like-button__heart {
+  fill: rgba(197, 100, 115, 0.18);
+}
+
+.post-like-button__icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.post-like-button__heart.is-burst {
+  animation: heart-pop 420ms var(--ease-spring-soft) both;
+}
+
+.post-like-button__sparks {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.post-like-button__spark {
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  animation: plum-spark 520ms var(--ease-out-quart) both;
+}
+
+.post-like-button__count {
+  display: inline-block;
+  animation: count-bump 240ms var(--ease-out-quart) both;
+}
+
 .post-like-button:disabled {
   cursor: wait;
   opacity: 0.7;
@@ -495,8 +629,11 @@
   display: grid;
   gap: 18px;
   color: var(--color-neutral-9);
-  font-size: 1.02rem;
-  line-height: 1.92;
+  font-family: var(--font-prose);
+  font-size: 1.03rem;
+  line-height: 1.9;
+  letter-spacing: 0.014em;
+  text-wrap: pretty;
 }
 
 .post-prose :where(h2, h3) {
@@ -551,6 +688,11 @@
   color: var(--color-accent);
 }
 
+.prose-code-block__copy[data-copied="true"] {
+  background: rgba(197, 100, 115, 0.08);
+  animation: copy-pop 260ms var(--ease-spring-soft);
+}
+
 .prose-code-block pre {
   margin: 0;
   border: 0;
@@ -584,8 +726,9 @@
   color: var(--color-neutral-10);
   font-family: var(--font-serif);
   font-weight: 500;
-  letter-spacing: 0;
-  line-height: 1.28;
+  letter-spacing: 0.005em;
+  line-height: 1.34;
+  text-wrap: balance;
 }
 
 .post-prose :where(p, ul, ol, blockquote, pre) {
@@ -634,36 +777,34 @@
 
 .post-prose a,
 .content-preview a {
-  padding: 0 0.12em;
-  margin: 0 -0.03em;
+  padding: 0.04em 0.16em;
+  margin: 0 -0.04em;
   border-radius: 5px;
-  background:
-    linear-gradient(
-      to top,
-      var(--article-link-mark) 0 0.42em,
-      transparent 0.42em 100%
-    );
+  background-image: linear-gradient(
+    to top,
+    var(--article-link-mark) 0%,
+    var(--article-link-mark) 100%
+  );
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  background-size: 100% 0.38em;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
   color: var(--color-neutral-10);
   font-weight: 500;
   text-decoration: none;
   transition:
-    background 180ms ease,
-    color 180ms ease,
-    box-shadow 180ms ease;
+    background-size 240ms var(--ease-out-quart),
+    background-color 200ms var(--ease-standard),
+    color 180ms var(--ease-standard),
+    box-shadow 200ms var(--ease-standard);
 }
 
 .post-prose a:hover,
 .content-preview a:hover {
-  background:
-    linear-gradient(
-      to top,
-      var(--article-link-mark-hover) 0 100%,
-      transparent 100%
-    );
+  background-size: 100% 100%;
   color: var(--color-accent);
-  box-shadow: 0 0 0 1px rgba(197, 100, 115, 0.12);
+  box-shadow: 0 0 0 1px rgba(197, 100, 115, 0.14);
 }
 
 .post-prose a:focus-visible,
@@ -673,16 +814,17 @@
 }
 
 .post-prose blockquote {
-  padding-left: 16px;
-  border-left: 2px solid var(--color-border);
+  padding: 4px 0 4px 16px;
+  border-left: 2px solid rgba(197, 100, 115, 0.42);
   color: var(--color-neutral-7);
 }
 
 .post-prose code {
-  padding: 2px 5px;
+  padding: 2px 6px;
   border-radius: 6px;
-  background: rgba(35, 31, 32, 0.06);
-  font-size: 0.92em;
+  background: rgba(35, 31, 32, 0.055);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
 }
 
 .post-prose pre {
@@ -691,11 +833,15 @@
   border: 1px solid var(--color-border);
   border-radius: 8px;
   background: rgba(254, 254, 251, 0.78);
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  line-height: 1.68;
 }
 
 .post-prose pre code {
   padding: 0;
   background: transparent;
+  font-size: inherit;
 }
 
 @media (max-width: 1120px) {

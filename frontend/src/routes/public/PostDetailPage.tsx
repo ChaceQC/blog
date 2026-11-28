@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import {
@@ -69,7 +69,14 @@ export function PostDetailPage() {
   const [isCoverExpanded, setIsCoverExpanded] = useState(false)
   const [showBackTop, setShowBackTop] = useState(false)
   const [readingProgress, setReadingProgress] = useState(0)
+  const [likeBurstKey, setLikeBurstKey] = useState(0)
   const recordedViewSlugRef = useRef<string | null>(null)
+  const tocListRef = useRef<HTMLOListElement | null>(null)
+  const [tocIndicator, setTocIndicator] = useState<{
+    height: number
+    opacity: number
+    top: number
+  }>({ height: 0, opacity: 0, top: 0 })
   const { data: post, error: postError, isError, isLoading } = useQuery({
     queryKey: ['public-post', slug],
     queryFn: ({ signal }) => getPublicPost(slug, { signal }),
@@ -123,7 +130,10 @@ export function PostDetailPage() {
         })
       }
     },
-    onSuccess: (state) => {
+    onSuccess: (state, likedArg) => {
+      if (likedArg && state.liked) {
+        setLikeBurstKey((current) => current + 1)
+      }
       setInteractionState({ slug, state })
       updatePostInteractionCaches(queryClient, slug, state)
     },
@@ -200,6 +210,34 @@ export function PostDetailPage() {
     return () => observer.disconnect()
   }, [headings])
 
+  const syncTocIndicator = useCallback(() => {
+    const list = tocListRef.current
+    if (!list || !activeHeadingId) {
+      setTocIndicator((current) =>
+        current.opacity === 0 ? current : { ...current, opacity: 0 },
+      )
+      return
+    }
+    const activeLink = list.querySelector<HTMLElement>('a.is-active')
+    if (!activeLink) {
+      setTocIndicator((current) =>
+        current.opacity === 0 ? current : { ...current, opacity: 0 },
+      )
+      return
+    }
+    const listRect = list.getBoundingClientRect()
+    const linkRect = activeLink.getBoundingClientRect()
+    setTocIndicator({
+      height: Math.max(14, linkRect.height - 2),
+      opacity: 1,
+      top: linkRect.top - listRect.top + 1,
+    })
+  }, [activeHeadingId])
+
+  useLayoutEffect(() => {
+    syncTocIndicator()
+  }, [collapsedH2Ids, isTocCollapsed, isTocHidden, syncTocIndicator, headings])
+
   useEffect(() => {
     if (!isCoverExpanded && !isMobileTocOpen) {
       return
@@ -275,7 +313,7 @@ export function PostDetailPage() {
   return (
     <>
       <div className="reading-progress" aria-hidden="true">
-        <span style={{ width: `${readingProgress}%` }} />
+        <span style={{ transform: `scaleX(${readingProgress / 100})` }} />
       </div>
       <div className={showSideToc ? 'post-reading-layout post-reading-layout--with-toc' : 'post-reading-layout'}>
         <article className="page-flow page-flow--reading post-detail">
@@ -391,33 +429,48 @@ export function PostDetailPage() {
             html={post.content_html}
             onHeadingsReady={setHeadings}
           />
-          <div className="post-detail__endcap">
-            <div className="post-detail__endcap-copy">
-              <strong>如果这篇文章对你有帮助</strong>
-              <small>可以点个赞，或者在下面留一句话。</small>
+          <div className="post-detail__afterword">
+            <div className="post-detail__endcap">
+              <div className="post-detail__endcap-copy">
+                <strong>如果这篇文章对你有帮助</strong>
+                <small>可以点个赞，或者在下面留一句话。</small>
+              </div>
+              <div className="post-detail__endcap-actions">
+                <button
+                  type="button"
+                  className={liked ? 'post-like-button is-liked' : 'post-like-button'}
+                  aria-pressed={liked}
+                  aria-label={liked ? '取消点赞' : '点赞'}
+                  disabled={likeMutation.isPending}
+                  onClick={() => likeMutation.mutate(!liked)}
+                >
+                  <span className="post-like-button__icon-wrap">
+                    <Heart
+                      className={likeBurstKey > 0 && liked ? 'post-like-button__heart is-burst' : 'post-like-button__heart'}
+                      key={`endcap-heart-${likeBurstKey}`}
+                      size={17}
+                      strokeWidth={liked ? 2.4 : 1.9}
+                      aria-hidden="true"
+                    />
+                    {likeBurstKey > 0 && liked ? (
+                      <PlumSparks key={`endcap-sparks-${likeBurstKey}`} />
+                    ) : null}
+                  </span>
+                  <span className="post-like-button__count" key={`endcap-count-${likeCount}`}>
+                    {liked ? '已赞' : '赞同'} · {likeCount}
+                  </span>
+                </button>
+                <Link className="text-button text-button--secondary" to="/posts">
+                  继续阅读其他文章
+                </Link>
+              </div>
             </div>
-            <div className="post-detail__endcap-actions">
-              <button
-                type="button"
-                className={liked ? 'post-like-button is-liked' : 'post-like-button'}
-                aria-pressed={liked}
-                aria-label={liked ? '取消点赞' : '点赞'}
-                disabled={likeMutation.isPending}
-                onClick={() => likeMutation.mutate(!liked)}
-              >
-                <Heart size={17} strokeWidth={liked ? 2.4 : 1.9} aria-hidden="true" />
-                <span>{liked ? '已赞' : '赞同'} · {likeCount}</span>
-              </button>
-              <Link className="text-button text-button--secondary" to="/posts">
-                继续阅读其他文章
-              </Link>
-            </div>
+            <PostComments
+              key={slug}
+              slug={slug}
+              initialCount={post.comment_count}
+            />
           </div>
-          <PostComments
-            key={slug}
-            slug={slug}
-            initialCount={post.comment_count}
-          />
         </article>
         {showSideToc ? (
           <aside className="post-toc" aria-label="文章目录">
@@ -448,64 +501,91 @@ export function PostDetailPage() {
                   <PanelRightClose size={14} strokeWidth={1.8} aria-hidden="true" />
                 </button>
               </div>
-              {!isTocCollapsed ? (
-                <ol className="post-toc__list">
-                  {tocSections.map((section) => {
-                    const hasChildren = section.children.length > 0
-                    const isSectionCollapsed = collapsedH2Ids.has(section.heading.id)
+              <div
+                className={
+                  isTocCollapsed
+                    ? 'post-toc__collapse'
+                    : 'post-toc__collapse is-open'
+                }
+              >
+                <div className="post-toc__collapse-inner">
+                  <ol className="post-toc__list" ref={tocListRef}>
+                    <li
+                      aria-hidden="true"
+                      className="post-toc__active-rail"
+                      style={{
+                        height: `${tocIndicator.height}px`,
+                        opacity: tocIndicator.opacity,
+                        transform: `translate3d(0, ${tocIndicator.top}px, 0)`,
+                      }}
+                    />
+                    {tocSections.map((section) => {
+                      const hasChildren = section.children.length > 0
+                      const isSectionCollapsed = collapsedH2Ids.has(section.heading.id)
 
-                    return (
-                      <li className="post-toc__section" key={section.heading.id}>
-                        <div className="post-toc__row">
-                          {hasChildren ? (
-                            <button
-                              aria-expanded={!isSectionCollapsed}
-                              aria-label={
-                                isSectionCollapsed
-                                  ? `展开 ${section.heading.text}`
-                                  : `收起 ${section.heading.text}`
-                              }
-                              className="post-toc__branch-toggle"
-                              onClick={() => toggleTocSection(section.heading.id)}
-                              type="button"
-                            >
-                              {isSectionCollapsed ? (
+                      return (
+                        <li className="post-toc__section" key={section.heading.id}>
+                          <div className="post-toc__row">
+                            {hasChildren ? (
+                              <button
+                                aria-expanded={!isSectionCollapsed}
+                                aria-label={
+                                  isSectionCollapsed
+                                    ? `展开 ${section.heading.text}`
+                                    : `收起 ${section.heading.text}`
+                                }
+                                className={
+                                  isSectionCollapsed
+                                    ? 'post-toc__branch-toggle'
+                                    : 'post-toc__branch-toggle is-expanded'
+                                }
+                                onClick={() => toggleTocSection(section.heading.id)}
+                                type="button"
+                              >
                                 <ChevronRight size={13} strokeWidth={1.8} aria-hidden="true" />
-                              ) : (
-                                <ChevronDown size={13} strokeWidth={1.8} aria-hidden="true" />
-                              )}
-                            </button>
-                          ) : (
-                            <span className="post-toc__branch-spacer" aria-hidden="true" />
-                          )}
-                          <a
-                            className={
-                              activeHeadingId === section.heading.id ? 'is-active' : undefined
-                            }
-                            href={`#${section.heading.id}`}
-                          >
-                            {section.heading.text}
-                          </a>
-                        </div>
-                        {hasChildren && !isSectionCollapsed ? (
-                          <ol className="post-toc__sublist">
-                            {section.children.map((child) => (
-                              <li className="post-toc__item post-toc__item--sub" key={child.id}>
-                                <a
-                                  className={activeHeadingId === child.id ? 'is-active' : undefined}
-                                  href={`#${child.id}`}
-                                >
-                                  {child.text}
-                                </a>
-                              </li>
-                            ))}
-                          </ol>
-                        ) : null}
-                      </li>
-                    )
-                  })}
-                </ol>
-              ) : null}
+                              </button>
+                            ) : (
+                              <span className="post-toc__branch-spacer" aria-hidden="true" />
+                            )}
+                            <a
+                              className={
+                                activeHeadingId === section.heading.id ? 'is-active' : undefined
+                              }
+                              href={`#${section.heading.id}`}
+                            >
+                              {section.heading.text}
+                            </a>
+                          </div>
+                          {hasChildren ? (
+                            <div
+                              className={
+                                isSectionCollapsed
+                                  ? 'post-toc__branch-collapse'
+                                  : 'post-toc__branch-collapse is-open'
+                              }
+                            >
+                              <div className="post-toc__branch-collapse-inner">
+                                <ol className="post-toc__sublist">
+                                  {section.children.map((child) => (
+                                    <li className="post-toc__item post-toc__item--sub" key={child.id}>
+                                      <a
+                                        className={activeHeadingId === child.id ? 'is-active' : undefined}
+                                        href={`#${child.id}`}
+                                      >
+                                        {child.text}
+                                      </a>
+                                    </li>
+                                  ))}
+                                </ol>
+                              </div>
+                            </div>
+                          ) : null}
+                        </li>
+                      )
+                    })}
+                  </ol>
+                </div>
+              </div>
             </div>
           </aside>
         ) : null}
@@ -672,8 +752,21 @@ export function PostDetailPage() {
           disabled={likeMutation.isPending}
           onClick={() => likeMutation.mutate(!liked)}
         >
-          <Heart size={18} strokeWidth={liked ? 2.4 : 1.9} aria-hidden="true" />
-          <span>{likeCount}</span>
+          <span className="post-like-button__icon-wrap">
+            <Heart
+              className={likeBurstKey > 0 && liked ? 'post-like-button__heart is-burst' : 'post-like-button__heart'}
+              key={`fab-heart-${likeBurstKey}`}
+              size={18}
+              strokeWidth={liked ? 2.4 : 1.9}
+              aria-hidden="true"
+            />
+            {likeBurstKey > 0 && liked ? (
+              <PlumSparks key={`fab-sparks-${likeBurstKey}`} />
+            ) : null}
+          </span>
+          <span className="post-like-button__count" key={`fab-count-${likeCount}`}>
+            {likeCount}
+          </span>
         </button>
         <a
           aria-label="跳到评论区"
@@ -684,19 +777,39 @@ export function PostDetailPage() {
           <MessageCircle size={17} strokeWidth={1.8} aria-hidden="true" />
           <span>{post.comment_count}</span>
         </a>
-        {showBackTop ? (
-          <button
-            aria-label="回到顶部"
-            className="post-action-pill post-action-pill--icon"
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            title="回到顶部"
-            type="button"
-          >
-            <ArrowUp size={17} strokeWidth={1.8} aria-hidden="true" />
-          </button>
-        ) : null}
+        <button
+          aria-hidden={!showBackTop}
+          aria-label="回到顶部"
+          className={
+            showBackTop
+              ? 'post-action-pill post-action-pill--icon post-action-pill--back-top is-visible'
+              : 'post-action-pill post-action-pill--icon post-action-pill--back-top'
+          }
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          tabIndex={showBackTop ? 0 : -1}
+          title="回到顶部"
+          type="button"
+        >
+          <ArrowUp size={17} strokeWidth={1.8} aria-hidden="true" />
+        </button>
       </div>
     </>
+  )
+}
+
+const PLUM_SPARK_ANGLES = [0, 60, 120, 180, 240, 300]
+
+function PlumSparks() {
+  return (
+    <span className="post-like-button__sparks" aria-hidden="true">
+      {PLUM_SPARK_ANGLES.map((angle) => (
+        <span
+          className="post-like-button__spark"
+          key={angle}
+          style={{ '--spark-angle': `${angle}deg` } as CSSProperties}
+        />
+      ))}
+    </span>
   )
 }
 

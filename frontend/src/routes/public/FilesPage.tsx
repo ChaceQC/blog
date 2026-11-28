@@ -10,12 +10,13 @@ import {
   FileVideo,
   Loader2,
 } from 'lucide-react'
-import { useState } from 'react'
+import { type CSSProperties, useState } from 'react'
 
 import { publicErrorMessage } from '../../api/client.ts'
 import { ListPager } from '../../components/ListPager.tsx'
 import { PublicNotice } from '../../components/PublicNotice.tsx'
 import { PublicSkeletonList } from '../../components/PublicSkeleton.tsx'
+import { useScrollReveal } from '../../hooks/useMotion.ts'
 import {
   getPublicFileTemporaryUrl,
   listPublicFiles,
@@ -46,6 +47,7 @@ export function FilesPage() {
   })
   const files = filesQuery.data?.items ?? emptyFiles
   const totalFiles = filesQuery.data?.total ?? 0
+  const revealRef = useScrollReveal<HTMLDivElement>([files.length, page])
   const filesErrorMessage = publicErrorMessage(
     filesQuery.error,
     '文件列表暂时不可用。',
@@ -116,17 +118,19 @@ export function FilesPage() {
         {!filesQuery.isLoading && !filesQuery.isError && totalFiles === 0 ? (
           <p className="empty-state">还没有公开文件。</p>
         ) : null}
-        <div className="compact-list">
-          {files.map((file) => {
+        <div className="compact-list" ref={revealRef}>
+          {files.map((file, index) => {
             const { icon: FileIcon, label } = resolveFilePresentation(file)
             const isRowPending = downloadingId === file.id
 
             return (
               <button
-                className="compact-row file-download-row"
+                className="compact-row file-download-row reveal-target"
+                data-reveal
                 disabled={downloadingId !== null}
                 key={file.id}
                 onClick={() => void openFile(file)}
+                style={{ '--reveal-delay': `${Math.min(index * 40, 200)}ms` } as CSSProperties}
                 type="button"
               >
                 <span className="file-download-row__icon" aria-hidden="true">

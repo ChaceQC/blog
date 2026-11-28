@@ -199,12 +199,21 @@ export function LinksPage() {
                 <dd title={field.value}>{field.value}</dd>
                 <button
                   aria-label={`复制${field.label}`}
-                  className="site-exchange-card__copy"
+                  className={
+                    copiedKey === field.key
+                      ? 'site-exchange-card__copy is-copied'
+                      : 'site-exchange-card__copy'
+                  }
                   onClick={() => void copyField(field.key, field.value)}
                   type="button"
                 >
                   {copiedKey === field.key ? (
-                    <Check size={14} strokeWidth={2} aria-hidden="true" />
+                    <Check
+                      className="copy-pop-icon"
+                      size={14}
+                      strokeWidth={2.2}
+                      aria-hidden="true"
+                    />
                   ) : (
                     <Copy size={14} strokeWidth={1.8} aria-hidden="true" />
                   )}

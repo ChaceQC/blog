@@ -1,5 +1,7 @@
+import { type CSSProperties } from 'react'
 import { ExternalLink } from 'lucide-react'
 
+import { handleSpotlightMove, useScrollReveal } from '../../hooks/useMotion.ts'
 import { DEFAULT_AVATAR_URL } from '../settings/avatar.ts'
 import { CachedAvatarImage } from '../settings/CachedAvatarImage.tsx'
 import type { FriendLink } from './types.ts'
@@ -9,6 +11,8 @@ type FriendLinkListProps = {
 }
 
 export function FriendLinkList({ links }: FriendLinkListProps) {
+  const revealRef = useScrollReveal<HTMLDivElement>([links.length])
+
   if (links.length === 0) {
     return null
   }
@@ -18,16 +22,16 @@ export function FriendLinkList({ links }: FriendLinkListProps) {
 
   if (!hasMultipleGroups) {
     return (
-      <div className="friend-link-grid">
-        {links.map((link) => (
-          <FriendLinkCard key={link.id} link={link} />
+      <div className="friend-link-grid" ref={revealRef}>
+        {links.map((link, index) => (
+          <FriendLinkCard index={index} key={link.id} link={link} />
         ))}
       </div>
     )
   }
 
   return (
-    <div className="friend-link-groups">
+    <div className="friend-link-groups" ref={revealRef}>
       {groups.map(([groupName, groupLinks]) => (
         <section className="friend-link-group" key={groupName}>
           <h2 className="friend-link-group__title">
@@ -35,8 +39,8 @@ export function FriendLinkList({ links }: FriendLinkListProps) {
             <small>{groupLinks.length}</small>
           </h2>
           <div className="friend-link-grid">
-            {groupLinks.map((link) => (
-              <FriendLinkCard key={link.id} link={link} />
+            {groupLinks.map((link, index) => (
+              <FriendLinkCard index={index} key={link.id} link={link} />
             ))}
           </div>
         </section>
@@ -45,12 +49,15 @@ export function FriendLinkList({ links }: FriendLinkListProps) {
   )
 }
 
-function FriendLinkCard({ link }: { link: FriendLink }) {
+function FriendLinkCard({ index, link }: { index: number; link: FriendLink }) {
   return (
     <a
-      className="friend-link-card"
+      className="friend-link-card spotlight-card reveal-target"
+      data-reveal
       href={link.url}
+      onPointerMove={handleSpotlightMove}
       rel="noreferrer"
+      style={{ '--reveal-delay': `${Math.min(index * 40, 200)}ms` } as CSSProperties}
       target="_blank"
     >
       <CachedAvatarImage

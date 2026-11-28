@@ -7,7 +7,7 @@ import {
   Rss,
   Settings,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
@@ -21,10 +21,25 @@ import { siteSettings } from '../../features/settings/siteSettings.ts'
 
 const RATE_LIMIT_NOTICE_VISIBLE_MS = 8_000
 
+type NavIndicatorStyle = {
+  left: number
+  opacity: number
+  width: number
+}
+
 export function PublicLayout() {
   const queryClient = useQueryClient()
   const { pathname } = useLocation()
   const [rateLimitNoticeUntil, setRateLimitNoticeUntil] = useState(0)
+  const [isHeaderCompact, setIsHeaderCompact] = useState(false)
+  const navRef = useRef<HTMLElement | null>(null)
+  const [indicator, setIndicator] = useState<NavIndicatorStyle>({
+    left: 0,
+    opacity: 0,
+    width: 0,
+  })
+  const [indicatorReady, setIndicatorReady] = useState(false)
+
   const { data: siteProfile, error: siteProfileError } = useQuery({
     queryKey: ['public-site-profile'],
     queryFn: ({ signal }) => getPublicSiteProfile({ signal }),
@@ -37,6 +52,56 @@ export function PublicLayout() {
     pathname.startsWith('/tags')
   const showRateLimitNotice =
     isRateLimitError(siteProfileError) || rateLimitNoticeUntil > 0
+
+  const moveIndicatorToElement = useCallback((el: HTMLElement | null) => {
+    const nav = navRef.current
+    if (!nav || !el) {
+      setIndicator((current) =>
+        current.opacity === 0 ? current : { ...current, opacity: 0 },
+      )
+      return
+    }
+    const navRect = nav.getBoundingClientRect()
+    const itemRect = el.getBoundingClientRect()
+    setIndicator({
+      left: itemRect.left - navRect.left + nav.scrollLeft,
+      opacity: 1,
+      width: itemRect.width,
+    })
+  }, [])
+
+  const syncActiveIndicator = useCallback(() => {
+    const nav = navRef.current
+    if (!nav) {
+      return
+    }
+    const activeLink = nav.querySelector<HTMLElement>('a.active')
+    moveIndicatorToElement(activeLink)
+  }, [moveIndicatorToElement])
+
+  useLayoutEffect(() => {
+    syncActiveIndicator()
+    const frame = window.requestAnimationFrame(() => setIndicatorReady(true))
+    return () => window.cancelAnimationFrame(frame)
+  }, [pathname, syncActiveIndicator])
+
+  useEffect(() => {
+    const handleResize = () => syncActiveIndicator()
+    window.addEventListener('resize', handleResize)
+    if (document.fonts?.ready) {
+      void document.fonts.ready.then(syncActiveIndicator)
+    }
+    return () => window.removeEventListener('resize', handleResize)
+  }, [syncActiveIndicator])
+
+  useEffect(() => {
+    const handleScroll = () => {
+      setIsHeaderCompact(window.scrollY > 36)
+    }
+    handleScroll()
+    window.addEventListener('scroll', handleScroll, { passive: true })
+    return () => window.removeEventListener('scroll', handleScroll)
+  }, [])
 
   useEffect(() => {
     const isHome = pathname === '/'
@@ -92,32 +157,73 @@ export function PublicLayout() {
       <a className="skip-link" href="#public-main">
         跳到正文内容
       </a>
-      <header className="site-header">
+      <header
+        className={
+          isHeaderCompact
+            ? 'site-header site-header--scrolled'
+            : 'site-header'
+        }
+      >
         <NavLink className="brand" to="/" end>
           <span className="brand-mark" aria-hidden="true">
             <BookOpen size={17} strokeWidth={1.8} />
           </span>
           <span className="brand-name">{title}</span>
         </NavLink>
-        <nav aria-label="前台导航">
+        <nav
+          aria-label="前台导航"
+          ref={navRef}
+          onMouseLeave={syncActiveIndicator}
+        >
+          <span
+            aria-hidden="true"
+            className={
+              indicatorReady
+                ? 'site-header__nav-pill site-header__nav-pill--animated'
+                : 'site-header__nav-pill'
+            }
+            style={{
+              opacity: indicator.opacity,
+              transform: `translate3d(${indicator.left}px, 0, 0)`,
+              width: `${indicator.width}px`,
+            }}
+          />
           <NavLink
             className={({ isActive }) =>
               isActive || isPostArchiveActive ? 'active' : undefined
             }
+            onMouseEnter={(event) => moveIndicatorToElement(event.currentTarget)}
+            onFocus={(event) => moveIndicatorToElement(event.currentTarget)}
+            onBlur={syncActiveIndicator}
             to="/posts"
           >
             <FileText size={15} strokeWidth={1.8} aria-hidden="true" />
             文章
           </NavLink>
-          <NavLink to="/links">
+          <NavLink
+            onMouseEnter={(event) => moveIndicatorToElement(event.currentTarget)}
+            onFocus={(event) => moveIndicatorToElement(event.currentTarget)}
+            onBlur={syncActiveIndicator}
+            to="/links"
+          >
             <LinkIcon size={15} strokeWidth={1.8} aria-hidden="true" />
             友链
           </NavLink>
-          <NavLink to="/files">
+          <NavLink
+            onMouseEnter={(event) => moveIndicatorToElement(event.currentTarget)}
+            onFocus={(event) => moveIndicatorToElement(event.currentTarget)}
+            onBlur={syncActiveIndicator}
+            to="/files"
+          >
             <FolderOpen size={15} strokeWidth={1.8} aria-hidden="true" />
             文件
           </NavLink>
-          <NavLink to="/sites">
+          <NavLink
+            onMouseEnter={(event) => moveIndicatorToElement(event.currentTarget)}
+            onFocus={(event) => moveIndicatorToElement(event.currentTarget)}
+            onBlur={syncActiveIndicator}
+            to="/sites"
+          >
             <Compass size={15} strokeWidth={1.8} aria-hidden="true" />
             导航
           </NavLink>
@@ -129,7 +235,9 @@ export function PublicLayout() {
         </p>
       ) : null}
       <main id="public-main">
-        <Outlet />
+        <div className="public-route-stage" key={pathname}>
+          <Outlet />
+        </div>
       </main>
       <footer className="site-footer" aria-label="站点页脚">
         <div className="site-footer__brand">

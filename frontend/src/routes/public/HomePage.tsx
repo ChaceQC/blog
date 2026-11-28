@@ -8,12 +8,14 @@ import {
   Rss,
   Video,
 } from 'lucide-react'
+import { type CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
 import { publicErrorMessage } from '../../api/client.ts'
 import { PublicNotice } from '../../components/PublicNotice.tsx'
 import { PublicSkeletonList } from '../../components/PublicSkeleton.tsx'
+import { handleSpotlightMove, useScrollReveal } from '../../hooks/useMotion.ts'
 import { listPublicPosts } from '../../features/posts/api.ts'
 import {
   formatPostDate,
@@ -72,6 +74,11 @@ export function HomePage() {
   const featuredPosts = postsData?.items ?? []
   const featuredSites = sitesData?.items ?? []
   const latestPost = featuredPosts[0] ?? null
+  const revealRef = useScrollReveal<HTMLDivElement>([
+    featuredPosts.length,
+    featuredSites.length,
+    profile.musings.length,
+  ])
   const postsErrorMessage = publicErrorMessage(
     postsError,
     '文章服务暂时不可用。',
@@ -94,7 +101,7 @@ export function HomePage() {
   })
 
   return (
-    <div className="page-flow page-flow--home">
+    <div className="page-flow page-flow--home" ref={revealRef}>
       <section className="hero-section">
         <div className="hero-identity">
           <CachedAvatarImage
@@ -157,10 +164,14 @@ export function HomePage() {
               <ArrowRight size={15} strokeWidth={1.8} aria-hidden="true" />
             </Link>
           </div>
-          <div className="recent-list">
+          <div className="recent-list" data-reveal>
             {featuredPosts.map((post, index) => (
               <Link
-                className="recent-item"
+                className="recent-item reveal-target"
+                data-reveal
+                style={
+                  { '--reveal-delay': `${Math.min(index * 55, 220)}ms` } as CSSProperties
+                }
                 to={`/posts/${post.slug}`}
                 key={post.id}
               >
@@ -188,7 +199,7 @@ export function HomePage() {
         </section>
 
         <aside className="side-column">
-          <div className="note-panel">
+          <div className="note-panel reveal-target" data-reveal style={{ '--reveal-delay': '60ms' } as CSSProperties}>
             <div className="section-heading section-heading--stacked">
               <small>MUSINGS</small>
               <span>碎念</span>
@@ -203,7 +214,7 @@ export function HomePage() {
             </div>
           </div>
 
-          <div className="note-panel note-panel--letter">
+          <div className="note-panel note-panel--letter reveal-target" data-reveal style={{ '--reveal-delay': '130ms' } as CSSProperties}>
             <div className="section-heading section-heading--stacked">
               <small>LETTERS</small>
               <span>来信与友链</span>
@@ -229,11 +240,17 @@ export function HomePage() {
           </Link>
         </div>
         <div className="gateway-list">
-          {featuredSites.map((site) => (
+          {featuredSites.map((site, index) => (
             <a
+              className="spotlight-card reveal-target"
+              data-reveal
               href={publicSiteItemVisitUrl(site.id)}
               key={site.id}
+              onPointerMove={handleSpotlightMove}
               rel={site.open_target === 'blank' ? 'noreferrer' : undefined}
+              style={
+                { '--reveal-delay': `${Math.min(index * 45, 225)}ms` } as CSSProperties
+              }
               target={site.open_target === 'blank' ? '_blank' : '_self'}
             >
               <span className="gateway-card__body">

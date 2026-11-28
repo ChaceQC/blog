@@ -183,6 +183,11 @@
     padding: 5px 6px;
   }
 
+  .site-header--scrolled {
+    top: 8px;
+    padding: 4px 6px;
+  }
+
   .brand-name {
     display: none;
   }

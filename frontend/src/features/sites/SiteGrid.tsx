@@ -1,5 +1,7 @@
+import { type CSSProperties } from 'react'
 import { ArrowUpRight, Globe } from 'lucide-react'
 
+import { handleSpotlightMove, useScrollReveal } from '../../hooks/useMotion.ts'
 import { publicSiteItemVisitUrl } from './api.ts'
 import { siteNavTagLabels } from './siteNavTags.ts'
 import type { SiteItem } from './types.ts'
@@ -9,6 +11,8 @@ type SiteGridProps = {
 }
 
 export function SiteGrid({ sites }: SiteGridProps) {
+  const revealRef = useScrollReveal<HTMLDivElement>([sites.length])
+
   if (sites.length === 0) {
     return null
   }
@@ -18,16 +22,16 @@ export function SiteGrid({ sites }: SiteGridProps) {
 
   if (!hasMultipleGroups) {
     return (
-      <div className="site-grid">
-        {sites.map((site) => (
-          <SiteTile key={site.id} site={site} />
+      <div className="site-grid" ref={revealRef}>
+        {sites.map((site, index) => (
+          <SiteTile index={index} key={site.id} site={site} />
         ))}
       </div>
     )
   }
 
   return (
-    <div className="site-groups">
+    <div className="site-groups" ref={revealRef}>
       {groups.map(([groupName, groupSitesList]) => (
         <section className="site-group" key={groupName}>
           <h2 className="site-group__title">
@@ -35,8 +39,8 @@ export function SiteGrid({ sites }: SiteGridProps) {
             <small>{groupSitesList.length}</small>
           </h2>
           <div className="site-grid">
-            {groupSitesList.map((site) => (
-              <SiteTile key={site.id} site={site} />
+            {groupSitesList.map((site, index) => (
+              <SiteTile index={index} key={site.id} site={site} />
             ))}
           </div>
         </section>
@@ -45,14 +49,17 @@ export function SiteGrid({ sites }: SiteGridProps) {
   )
 }
 
-function SiteTile({ site }: { site: SiteItem }) {
+function SiteTile({ index, site }: { index: number; site: SiteItem }) {
   const tags = siteNavTagLabels(site.tags_json)
 
   return (
     <a
-      className="site-tile"
+      className="site-tile spotlight-card reveal-target"
+      data-reveal
       href={publicSiteItemVisitUrl(site.id)}
+      onPointerMove={handleSpotlightMove}
       rel={site.open_target === 'blank' ? 'noreferrer' : undefined}
+      style={{ '--reveal-delay': `${Math.min(index * 40, 200)}ms` } as CSSProperties}
       target={site.open_target === 'blank' ? '_blank' : '_self'}
     >
       <div className="site-tile__head">

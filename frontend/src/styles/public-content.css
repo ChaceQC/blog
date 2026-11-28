@@ -67,6 +67,7 @@
   color: var(--color-neutral-8);
   font-size: 0.88rem;
   line-height: 1.5;
+  animation: notice-in var(--dur-base) var(--ease-out-quart) both;
 }
 
 .public-notice svg:first-child {
@@ -332,13 +333,24 @@
   color: var(--color-neutral-7);
   font-size: 0.78rem;
   transition:
-    border-color 150ms ease,
-    color 150ms ease;
+    border-color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    transform var(--dur-fast) var(--ease-out-quart);
 }
 
-.site-exchange-card__copy:hover {
+.site-exchange-card__copy:hover,
+.site-exchange-card__copy.is-copied {
   border-color: rgba(197, 100, 115, 0.4);
   color: var(--color-accent);
+}
+
+.site-exchange-card__copy.is-copied {
+  background: rgba(197, 100, 115, 0.08);
+}
+
+.copy-pop-icon {
+  animation: copy-pop 280ms var(--ease-spring-soft) both;
 }
 
 .field-required {
@@ -468,8 +480,6 @@
 .post-comments {
   display: grid;
   gap: 18px;
-  padding-top: 28px;
-  border-top: 1px solid var(--color-border);
 }
 
 .comment-form {
@@ -501,6 +511,7 @@
   border-left: 2px solid var(--color-accent);
   border-radius: 0 10px 10px 0;
   background: rgba(254, 254, 251, 0.76);
+  animation: inline-reply-in var(--dur-base) var(--ease-out-quart) both;
 }
 
 .comment-form label {
@@ -810,9 +821,18 @@
 .post-row,
 .compact-row {
   transition:
-    background-color 180ms ease,
-    color 180ms ease,
-    transform 180ms ease;
+    opacity var(--dur-slow) var(--ease-out-quart) var(--reveal-delay, 0ms),
+    background-color var(--dur-base) var(--ease-out-quart),
+    color var(--dur-base) var(--ease-out-quart),
+    transform var(--dur-base) var(--ease-out-quart);
+}
+
+.recent-item.reveal-target:not(.is-revealed),
+.post-row.reveal-target:not(.is-revealed),
+.compact-row.reveal-target:not(.is-revealed) {
+  transition:
+    opacity var(--dur-slow) var(--ease-out-quart) var(--reveal-delay, 0ms),
+    transform var(--dur-slow) var(--ease-out-quart) var(--reveal-delay, 0ms);
 }
 
 .recent-item {
@@ -827,15 +847,13 @@
 }
 
 .recent-item:hover,
-.compact-row:hover,
-.site-tile:hover,
-.gateway-list a:hover {
+.compact-row:hover {
   background: transparent;
-  transform: translateY(-2px);
+  transform: translate3d(0, -2px, 0);
 }
 
 .post-row:hover {
-  transform: translateY(-1px);
+  transform: translate3d(0, -1px, 0);
 }
 
 .recent-list {
@@ -853,6 +871,12 @@
   background: var(--color-neutral-4);
   content: "";
   transform-origin: top;
+  transform: scaleY(0);
+  transition: transform 720ms var(--ease-out-quart) 80ms;
+}
+
+.recent-list.is-revealed::before {
+  transform: scaleY(1);
 }
 
 .recent-item:first-child::before {
@@ -864,16 +888,23 @@
   background: var(--color-accent);
   content: "";
   transform-origin: top;
+  transform: scaleY(0);
+  transition: transform 520ms var(--ease-out-quart) 140ms;
+}
+
+.recent-list.is-revealed .recent-item:first-child::before {
+  transform: scaleY(1);
 }
 
 .recent-item__index,
 .post-row__index {
   color: var(--color-neutral-6);
   font-family: var(--font-serif);
-  font-size: 1.25rem;
+  font-size: 1.22rem;
+  font-variant-numeric: tabular-nums;
   transition:
-    color 180ms ease,
-    transform 180ms ease;
+    color var(--dur-base) var(--ease-out-quart),
+    transform var(--dur-base) var(--ease-out-quart);
 }
 
 .recent-item:first-child .recent-item__index {
@@ -920,7 +951,8 @@
 
 .recent-item time {
   color: var(--color-neutral-6);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
@@ -1014,10 +1046,11 @@
   border-radius: 12px;
   background: rgba(254, 254, 251, 0.72);
   transition:
-    background-color 180ms ease,
-    border-color 180ms ease,
-    box-shadow 180ms ease,
-    transform 180ms ease;
+    opacity var(--dur-slow) var(--ease-out-quart) var(--reveal-delay, 0ms),
+    background-color var(--dur-base) var(--ease-out-quart),
+    border-color var(--dur-base) var(--ease-out-quart),
+    box-shadow var(--dur-base) var(--ease-out-quart),
+    transform var(--dur-base) var(--ease-out-quart);
 }
 
 .gateway-card__body {
@@ -1027,19 +1060,20 @@
 }
 
 .gateway-list a:hover {
-  border-color: rgba(197, 100, 115, 0.3);
-  background: rgba(254, 254, 251, 0.94);
-  box-shadow: 0 10px 28px rgba(20, 19, 18, 0.055);
+  border-color: rgba(197, 100, 115, 0.32);
+  background: rgba(254, 254, 251, 0.96);
+  box-shadow: 0 12px 30px rgba(20, 19, 18, 0.06);
+  transform: translate3d(0, -2px, 0);
 }
 
 .gateway-list a svg {
   color: var(--color-neutral-5);
   transition:
-    color 180ms ease,
-    transform 180ms ease;
+    color var(--dur-fast) var(--ease-standard),
+    transform var(--dur-base) var(--ease-out-quart);
 }
 
 .gateway-list a:hover svg {
   color: var(--color-accent);
-  transform: translate(2px, -2px);
+  transform: translate(2.5px, -2.5px);
 }
