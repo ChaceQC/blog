@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowUpRight,
   BellDot,
@@ -7,15 +7,20 @@ import {
   FilePlus2,
   FolderOpen,
 } from 'lucide-react'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 
+import { invalidatePostCaches } from '../../app/queryInvalidation.ts'
 import { StatusBadge, type StatusTone } from '../../components/StatusBadge.tsx'
 import { hasAnyAdminPermission } from '../../features/auth/permissions.ts'
 import { useAuth } from '../../features/auth/useAuth.ts'
 import { listAdminComments } from '../../features/comments/adminApi.ts'
 import { listAdminPosts } from '../../features/content/api.ts'
 import { contentStatusLabels } from '../../features/content/contentLabels.ts'
+import {
+  computeScheduledRefreshDelayMs,
+  findNextScheduledPublishAt,
+} from '../../features/content/scheduledRefresh.ts'
 import { listAdminFiles } from '../../features/files/adminApi.ts'
 import { FileQueuePreview } from '../../features/files/FileQueuePreview.tsx'
 import { listAdminFriendLinks } from '../../features/links/adminApi.ts'
@@ -31,6 +36,7 @@ const postStatusTone: Record<ContentStatus, StatusTone> = {
 }
 
 export function AdminDashboardPage() {
+  const queryClient = useQueryClient()
   const { session } = useAuth()
   const canWritePosts =
     session !== null && hasAnyAdminPermission(session.user, adminAccess.posts)
@@ -41,7 +47,7 @@ export function AdminDashboardPage() {
   const canManageFiles =
     session !== null && hasAnyAdminPermission(session.user, adminAccess.files)
 
-  const { data, isError, isLoading } = useQuery({
+  const { data, dataUpdatedAt, isError, isLoading } = useQuery({
     queryKey: ['admin-posts', 'dashboard'],
     queryFn: listAdminPosts,
     enabled: canWritePosts,
@@ -64,6 +70,30 @@ export function AdminDashboardPage() {
   })
 
   const posts = useMemo(() => data?.items ?? [], [data?.items])
+  const nextScheduledAt = useMemo(
+    () => findNextScheduledPublishAt(posts),
+    [posts],
+  )
+
+  useEffect(() => {
+    if (!canWritePosts || nextScheduledAt === null) {
+      return
+    }
+    const delayMs = computeScheduledRefreshDelayMs(
+      nextScheduledAt,
+      Math.max(Date.now(), dataUpdatedAt),
+    )
+    if (delayMs === null) {
+      return
+    }
+
+    const timer = window.setTimeout(() => {
+      // invalidatePostCaches 已包含 ['admin-posts'] 前缀（覆盖 ['admin-posts', 'dashboard']）与前台文章缓存
+      void invalidatePostCaches(queryClient)
+    }, delayMs)
+
+    return () => window.clearTimeout(timer)
+  }, [canWritePosts, dataUpdatedAt, nextScheduledAt, queryClient])
   const files = filesQuery.data?.items ?? []
   const publishedCount = posts.filter((post) => post.status === 'published').length
   const draftCount = posts.filter((post) => post.status === 'draft').length

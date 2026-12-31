@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 from sqlalchemy import case, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,6 +39,28 @@ class ContentRepository(ContentPublicQueryMixin):
         posts = list(result.scalars().all())
         await self._attach_post_taxonomy(posts)
         return posts
+
+    async def promote_due_scheduled_posts(self, *, now: datetime) -> int:
+        cutoff = _as_utc_naive(now)
+        result = await self.session.execute(
+            update(Post)
+            .where(
+                Post.deleted_at.is_(None),
+                Post.status == "scheduled",
+                Post.published_at.is_not(None),
+                Post.published_at <= cutoff,
+            )
+            .values(
+                status="published",
+                updated_at=Post.updated_at,
+            )
+            .execution_options(synchronize_session=False),
+        )
+        promoted = max(int(result.rowcount or 0), 0)
+        if promoted > 0:
+            self._expire_cached_post_statuses()
+            await self.commit()
+        return promoted
 
     async def get_post(self, post_id: int) -> Post | None:
         result = await self.session.execute(
@@ -93,7 +116,9 @@ class ContentRepository(ContentPublicQueryMixin):
             seo_title=seo_title,
             seo_description=seo_description,
             seo_keywords=seo_keywords,
-            published_at=published_at,
+            published_at=(
+                _as_utc_naive(published_at) if published_at is not None else None
+            ),
         )
         self.session.add(post)
         await self.session.flush()
@@ -367,6 +392,12 @@ class ContentRepository(ContentPublicQueryMixin):
             ),
         )
 
+    def _expire_cached_post_statuses(self) -> None:
+        dirty = self.session.dirty
+        for instance in list(self.session.identity_map.values()):
+            if isinstance(instance, Post) and instance not in dirty:
+                self.session.expire(instance, ["status"])
+
     async def _attach_post_taxonomy(self, posts: Sequence[Post]) -> None:
         post_ids = [post.id for post in posts]
         if not post_ids:
@@ -389,6 +420,12 @@ class ContentRepository(ContentPublicQueryMixin):
         for post in posts:
             post.category_names = category_map.get(post.id, [])
             post.tag_names = tag_map.get(post.id, [])
+
+
+def _as_utc_naive(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(UTC).replace(tzinfo=None)
 
 
 def _unique_visitor_hashes(

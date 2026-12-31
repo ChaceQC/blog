@@ -478,7 +478,9 @@ export function AdminPostsPage() {
                   Slug 仅支持小写字母、数字、短横线与下划线，且须以字母或数字开头。
                 </p>
               ) : null}
-              {currentForm.status === 'scheduled' && currentForm.published_at ? (
+              {selectedPost?.status !== 'published' &&
+              currentForm.status === 'scheduled' &&
+              currentForm.published_at ? (
                 <p className="editor-schedule-banner">
                   <CalendarClock size={15} strokeWidth={1.8} aria-hidden="true" />
                   <span>

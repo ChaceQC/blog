@@ -8,6 +8,8 @@ from app.models.content import Page, Post
 class ContentRepositoryProtocol(Protocol):
     async def list_posts(self, *, limit: int, offset: int) -> Sequence[Post]: ...
 
+    async def promote_due_scheduled_posts(self, *, now: datetime) -> int: ...
+
     async def list_public_posts(
         self,
         *,

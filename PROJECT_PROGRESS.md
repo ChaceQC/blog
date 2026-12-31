@@ -1,5 +1,34 @@
 # 项目进度
 
+## 2026-12-31（定时发布状态转正修复）
+
+### 已完成
+
+- 修复定时发布文章到期后后台列表和编辑态仍停留在「定时」状态的问题：
+  - **后端自动转正**：在 `backend/app/services/content_post_helpers.py` 统一 UTC naive/aware 时间比较并新增 `is_scheduled_post_due` / `effective_post_status` / `normalize_published_at`；在 `ContentRepository` 新增单语句条件更新 `promote_due_scheduled_posts`（保留原 `published_at` 与 `updated_at`，无命中时不提交写事务）；在 `ContentService` 后台读取与写入口自动转正（公开高频读维持只读无锁），并在创建/更新已到期定时文章时直接存为 `published`。
+  - **前端到点自动刷新**：新增 `frontend/src/features/content/scheduledRefresh.ts`，在 `useAdminPostEditor.ts` 与 `AdminDashboardPage.tsx` 针对最近到期定时文章注册自动刷新定时器（含 1 秒缓冲与 1 小时分段续约上限），到点自动刷新列表与仪表盘统计；选中文章自动转正时仅同步表单 `status` 为 `'published'`，不覆盖未保存编辑内容。
+  - **自动化测试**：补充后端定时转正/时区比较单测 6 项，前端 `scheduledRefresh.test.ts` 与 `useAdminPostEditor.test.tsx` 11 项。
+
+### 状态
+
+- 已完成修复、全量测试与生产构建，提交推送 `dev` 并合并发布到 `main`。
+
+### 阻塞与风险
+
+- 若本地或线上后台在到点前已缓存页面，升级部署后到点 1 秒左右自动刷新生效；若文章定时时间早已过去，首次打开后台列表即会自动转正落库。
+
+### 下一步
+
+- 部署更新到线上并在 0 点验证定时文章前后台状态同步切换为「已发布」。
+
+### 验证
+
+- 后端 `uv run ruff check`：通过。
+- 后端 `uv run pytest -q`：361 passed, 2 skipped。
+- 前端 `npm run lint`：0 错误、0 警告。
+- 前端 `npm test`：15 个测试文件、76 条用例全部通过。
+- 前端 `npm run build`：`tsc -b && vite build && gzip-dist` 通过。
+
 ## 2026-12-31
 
 ### 已完成

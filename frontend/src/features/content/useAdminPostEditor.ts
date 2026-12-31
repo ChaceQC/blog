@@ -25,6 +25,11 @@ import {
   validatePostForm,
   validatePostPreview,
 } from './postForm.ts'
+import {
+  computeScheduledRefreshDelayMs,
+  findNextScheduledPublishAt,
+  syncAutoPublishedFormStatus,
+} from './scheduledRefresh.ts'
 
 import type { AuthSession } from '../auth/session.ts'
 import type {
@@ -65,6 +70,31 @@ export function useAdminPostEditor(
     queryFn: listAdminPosts,
   })
   const posts = postsQuery.data?.items ?? emptyPosts
+  const postsDataUpdatedAt = postsQuery.dataUpdatedAt
+  const nextScheduledAt = useMemo(
+    () => findNextScheduledPublishAt(posts),
+    [posts],
+  )
+
+  useEffect(() => {
+    if (nextScheduledAt === null) {
+      return
+    }
+    const delayMs = computeScheduledRefreshDelayMs(
+      nextScheduledAt,
+      Math.max(Date.now(), postsDataUpdatedAt),
+    )
+    if (delayMs === null) {
+      return
+    }
+
+    const timer = window.setTimeout(() => {
+      // invalidatePostCaches 已包含 ['admin-posts'] 与前台文章相关缓存，避免重复失效触发两次请求
+      void invalidatePostCaches(queryClient)
+    }, delayMs)
+
+    return () => window.clearTimeout(timer)
+  }, [nextScheduledAt, postsDataUpdatedAt, queryClient])
 
   const filteredPosts = useMemo(() => {
     const keyword = searchQuery.trim().toLowerCase()
@@ -94,7 +124,11 @@ export function useAdminPostEditor(
     [posts, selectedId],
   )
   const emptyDraft = useMemo(() => createEmptyPostForm(posts), [posts])
-  const currentForm = form ?? emptyDraft
+  const syncedForm = useMemo(
+    () => syncAutoPublishedFormStatus(form, selectedPost),
+    [form, selectedPost],
+  )
+  const currentForm = syncedForm ?? emptyDraft
   const savedForm = useMemo(
     () => (selectedPost ? postToForm(selectedPost) : null),
     [selectedPost],
@@ -338,7 +372,8 @@ export function useAdminPostEditor(
 
   function setContentMode(mode: PostContentMode) {
     setForm((current) => {
-      const base = current ?? currentForm
+      const base =
+        syncAutoPublishedFormStatus(current, selectedPost) ?? currentForm
       if (base.content_mode === mode) {
         return base
       }
@@ -364,7 +399,10 @@ export function useAdminPostEditor(
       setContentMode(value as PostContentMode)
       return
     }
-    setForm((current) => ({ ...(current ?? currentForm), [key]: value }))
+    setForm((current) => ({
+      ...(syncAutoPublishedFormStatus(current, selectedPost) ?? currentForm),
+      [key]: value,
+    }))
   }
 
   function saveCurrent() {

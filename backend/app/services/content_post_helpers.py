@@ -1,6 +1,6 @@
 import re
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 
 from app.core.auth import utc_now
 from app.schemas.content_embeds import PostEmbedBlock, PostRawDocument
@@ -39,15 +39,51 @@ def extract_post_body_file_ids(content_md: str) -> list[int]:
     return [int(match.group("file_id")) for match in pattern.finditer(content_md)]
 
 
+def _as_utc_aware(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def normalize_published_at(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(UTC)
+
+
+def is_scheduled_post_due(
+    *,
+    status: str,
+    published_at: datetime | None,
+    now: datetime,
+) -> bool:
+    if status != "scheduled" or published_at is None:
+        return False
+    return _as_utc_aware(published_at) <= _as_utc_aware(now)
+
+
+def effective_post_status(
+    *,
+    status: str,
+    published_at: datetime | None,
+    now: datetime,
+) -> str:
+    if is_scheduled_post_due(status=status, published_at=published_at, now=now):
+        return "published"
+    return status
+
+
 def published_at_for_status(
     *,
     status: str,
     requested_at: datetime | None,
 ) -> datetime | None:
     if status == "published":
-        return requested_at or utc_now()
+        return normalize_published_at(requested_at) or utc_now()
     if status == "scheduled":
-        return requested_at
+        return normalize_published_at(requested_at)
     return None
 
 
