@@ -25,7 +25,9 @@ from app.services.content_errors import (
 )
 from app.services.content_post_helpers import (
     build_post_file_usages,
+    effective_post_status,
     normalize_labels,
+    normalize_published_at,
     published_at_for_status,
 )
 from app.services.content_protocols import ContentRepositoryProtocol
@@ -60,6 +62,7 @@ class ContentService:
         self.renderer = renderer or MarkdownRenderer()
 
     async def list_posts(self, *, limit: int, offset: int) -> Sequence[Post]:
+        await self._promote_due_scheduled_posts()
         return await self.repository.list_posts(limit=limit, offset=offset)
 
     async def list_admin_posts(
@@ -68,7 +71,7 @@ class ContentService:
         limit: int,
         offset: int,
     ) -> Sequence[AdminPostRead]:
-        posts = await self.repository.list_posts(limit=limit, offset=offset)
+        posts = await self.list_posts(limit=limit, offset=offset)
         return admin_post_reads(posts)
 
     async def list_public_posts(
@@ -135,6 +138,7 @@ class ContentService:
         return public_taxonomy_read(tag)
 
     async def get_post(self, post_id: int) -> Post:
+        await self._promote_due_scheduled_posts()
         post = await self.repository.get_post(post_id)
         if post is None:
             raise ContentNotFoundError("post not found")
@@ -161,6 +165,15 @@ class ContentService:
             embeds=command.embeds,
             raw_doc=command.raw_doc,
         )
+        published_at = published_at_for_status(
+            status=command.status,
+            requested_at=command.published_at,
+        )
+        status = effective_post_status(
+            status=command.status,
+            published_at=published_at,
+            now=utc_now(),
+        )
         post = await self.repository.create_post(
             title=command.title,
             slug=command.slug,
@@ -171,17 +184,14 @@ class ContentService:
             embeds_json=serialize_post_embeds(command.embeds),
             raw_doc_json=serialize_post_raw_doc(command.raw_doc),
             author_id=command.author_id,
-            status=command.status,
+            status=status,
             visibility=command.visibility,
             cover_file_id=command.cover_file_id,
             word_count=word_count,
             seo_title=command.seo_title,
             seo_description=command.seo_description,
             seo_keywords=command.seo_keywords,
-            published_at=published_at_for_status(
-                status=command.status,
-                requested_at=command.published_at,
-            ),
+            published_at=published_at,
         )
         await self._sync_post_taxonomy(
             post=post,
@@ -242,7 +252,7 @@ class ContentService:
             )
             post.tag_names = normalize_labels(tag_names)
         if is_set(command.published_at):
-            post.published_at = command.published_at
+            post.published_at = normalize_published_at(command.published_at)
 
         if content_update is not None:
             (
@@ -259,6 +269,11 @@ class ContentService:
                 status=post.status,
                 requested_at=post.published_at,
             )
+        post.status = effective_post_status(
+            status=post.status,
+            published_at=post.published_at,
+            now=utc_now(),
+        )
         await self._sync_post_file_usages(post)
         await self.repository.commit()
         await self.repository.refresh(post)
@@ -367,6 +382,9 @@ class ContentService:
         await self.repository.commit()
         await self.repository.refresh(page)
         return page
+
+    async def _promote_due_scheduled_posts(self) -> int:
+        return await self.repository.promote_due_scheduled_posts(now=utc_now())
 
     async def _ensure_post_slug_available(
         self,

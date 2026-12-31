@@ -2,6 +2,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from app.core.auth import utc_now
 from app.models.content import Page, Post
 from app.providers.markdown import count_html_words, count_words
 from app.schemas.content_embeds import (
@@ -14,6 +15,7 @@ from app.services.content_embeds import (
     deserialize_post_raw_doc,
     normalize_post_content_mode,
 )
+from app.services.content_post_helpers import effective_post_status
 
 
 @dataclass(frozen=True)
@@ -151,7 +153,11 @@ def admin_post_read(post: Post) -> AdminPostRead:
         content_mode=content_mode,
         embeds=embeds,
         raw_doc=raw_doc,
-        status=post.status,
+        status=effective_post_status(
+            status=post.status,
+            published_at=post.published_at,
+            now=utc_now(),
+        ),
         visibility=post.visibility,
         cover_file_id=post.cover_file_id,
         author_id=post.author_id,
