@@ -1,4 +1,5 @@
 import hashlib
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -35,7 +36,9 @@ from app.services.file_tokens import (
     ArticleRenderToken,
     create_admin_file_preview_token,
     create_article_render_token,
+    sign_admin_preview_code_urls,
     sign_admin_preview_image_urls,
+    sign_article_code_render_urls,
     sign_article_render_urls,
     sign_file_token,
     verify_admin_file_preview_token,
@@ -73,7 +76,9 @@ __all__ = (
     "UploadFileCommand",
     "create_admin_file_preview_token",
     "create_article_render_token",
+    "sign_admin_preview_code_urls",
     "sign_admin_preview_image_urls",
+    "sign_article_code_render_urls",
     "sign_article_render_urls",
     "verify_admin_file_preview_token",
     "verify_article_render_token",
@@ -343,6 +348,7 @@ class FileService:
         post_cover_file_id: int | None,
         post_content_md: str,
         post_content_html: str,
+        post_extra_contents: Sequence[str] = (),
         upload_root: Path,
     ) -> FileDownload:
         return await file_downloads.prepare_article_render(
@@ -352,6 +358,7 @@ class FileService:
             post_cover_file_id=post_cover_file_id,
             post_content_md=post_content_md,
             post_content_html=post_content_html,
+            post_extra_contents=post_extra_contents,
             upload_root=upload_root,
         )
 
@@ -363,6 +370,7 @@ class FileService:
         post_cover_file_id: int | None,
         post_content_md: str,
         post_content_html: str,
+        post_extra_contents: Sequence[str] = (),
         upload_root: Path,
         max_side: int = 360,
     ) -> FileDownload:
@@ -373,6 +381,7 @@ class FileService:
             post_cover_file_id=post_cover_file_id,
             post_content_md=post_content_md,
             post_content_html=post_content_html,
+            post_extra_contents=post_extra_contents,
             upload_root=upload_root,
             max_side=max_side,
         )

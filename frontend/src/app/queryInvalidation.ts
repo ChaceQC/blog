@@ -3,6 +3,8 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query'
 export function invalidatePostCaches(queryClient: QueryClient): Promise<void> {
   return invalidateQueryGroups(queryClient, [
     ['admin-posts'],
+    ['admin-post-preview'],
+    ['admin-code-components'],
     ['public-posts'],
     ['public-post'],
     ['public-categories'],

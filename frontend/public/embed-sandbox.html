@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>代码运行沙箱</title>
+    <style id="sandbox-base-style">
+      :where(*, *::before, *::after) { box-sizing: border-box; }
+      :where(html, body) { margin: 0; padding: 0; background: transparent; }
+      :where(#sandbox-root) { display: flow-root; width: 100%; }
+      :where(html.inherit-theme, html.inherit-theme body) {
+        color: var(--color-neutral-9, #24231f);
+        background: transparent;
+        font-family: var(--font-prose, var(--font-sans, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif));
+        font-size: 16px;
+        line-height: 1.65;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+      :where(html.inherit-theme a) { color: var(--color-accent, #c56473); }
+      :where(html.inherit-theme code, html.inherit-theme pre) {
+        font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="sandbox-root"></div>
+    <script>
+      ;(function () {
+        'use strict'
+
+        var SCRIPT_TIMEOUT_MS = 15000
+        var TOKEN_KEY_RE = /^--[a-zA-Z0-9_-]+$/
+        var EXEC_TYPES = {
+          '': 1,
+          'text/javascript': 1,
+          'application/javascript': 1,
+          'text/ecmascript': 1,
+          'application/ecmascript': 1,
+          module: 1,
+          importmap: 1,
+        }
+
+        var instanceId = new URLSearchParams(window.location.search).get('id') || ''
+        var rootEl = document.getElementById('sandbox-root')
+        var hasRendered = false
+        var rafId = 0
+        var lastHeight = -1
+
+        function post(data) {
+          if (window.parent && window.parent !== window) {
+            window.parent.postMessage(data, '*')
+          }
+        }
+
+        function reportError(message, line, column) {
+          post({
+            type: 'sandbox:error',
+            instanceId: instanceId,
+            message: message || '沙箱脚本运行异常',
+            line: typeof line === 'number' && line > 0 ? line : undefined,
+            column: typeof column === 'number' && column > 0 ? column : undefined,
+          })
+        }
+
+        function isSafeHttps(url) {
+          if (typeof url !== 'string' || !url.trim()) return false
+          try {
+            return new URL(url.trim()).protocol === 'https:'
+          } catch (_) {
+            return false
+          }
+        }
+
+        function hasExtraBodyNodes() {
+          if (!document.body) return false
+          var children = document.body.children
+          for (var i = 0; i < children.length; i += 1) {
+            var el = children[i]
+            if (el === rootEl) continue
+            var tag = el.tagName
+            if (tag !== 'SCRIPT' && tag !== 'STYLE' && tag !== 'LINK' && tag !== 'TEMPLATE') {
+              return true
+            }
+          }
+          return false
+        }
+
+        function measureHeight() {
+          var rootH = rootEl
+            ? Math.max(rootEl.getBoundingClientRect().height, rootEl.scrollHeight, rootEl.offsetHeight)
+            : 0
+          var padY = 0
+          if (document.body) {
+            var cs = window.getComputedStyle(document.body)
+            padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+          }
+          var height = rootH > 0 ? rootH + padY : 0
+          if (document.body && (hasExtraBodyNodes() || height <= 0)) {
+            height = Math.max(height, document.body.scrollHeight, document.body.offsetHeight)
+          }
+          return Math.ceil(height)
+        }
+
+        function scheduleMeasure() {
+          if (rafId) return
+          rafId = window.requestAnimationFrame(function () {
+            rafId = 0
+            var next = measureHeight()
+            if (!Number.isFinite(next) || next <= 0 || Math.abs(next - lastHeight) < 1) return
+            lastHeight = next
+            post({ type: 'sandbox:resize', instanceId: instanceId, height: next })
+          })
+        }
+
+        function applyThemeTokens(tokens) {
+          if (!tokens || typeof tokens !== 'object') return
+          Object.keys(tokens).forEach(function (key) {
+            var val = tokens[key]
+            if (TOKEN_KEY_RE.test(key) && typeof val === 'string' && val.trim()) {
+              document.documentElement.style.setProperty(key, val.trim())
+            }
+          })
+        }
+
+        function injectExternalStyles(urls) {
+          if (!Array.isArray(urls)) return
+          urls.forEach(function (href) {
+            if (!isSafeHttps(href)) return
+            var link = document.createElement('link')
+            link.rel = 'stylesheet'
+            link.href = href.trim()
+            link.addEventListener('load', scheduleMeasure, { once: true })
+            link.addEventListener('error', function () {}, { once: true })
+            document.head.appendChild(link)
+          })
+        }
+
+        function extractHtmlScripts() {
+          if (!rootEl) return []
+          var list = []
+          Array.prototype.slice.call(rootEl.querySelectorAll('script')).forEach(function (oldEl) {
+            var typeAttr = (oldEl.getAttribute('type') || '').trim().toLowerCase()
+            if (!EXEC_TYPES[typeAttr] || !oldEl.parentNode) return
+            var hasSrc = oldEl.hasAttribute('src')
+            var rawSrc = oldEl.getAttribute('src') || ''
+            if (hasSrc && !isSafeHttps(rawSrc)) {
+              oldEl.parentNode.removeChild(oldEl)
+              return
+            }
+            var placeholder = document.createComment('sandbox-script')
+            oldEl.parentNode.replaceChild(placeholder, oldEl)
+            list.push({
+              src: hasSrc ? rawSrc.trim() : '',
+              code: hasSrc ? '' : oldEl.textContent || '',
+              type: oldEl.getAttribute('type') || '',
+              id: oldEl.getAttribute('id') || '',
+              crossOrigin: oldEl.getAttribute('crossorigin') || '',
+              integrity: oldEl.getAttribute('integrity') || '',
+              noModule: oldEl.hasAttribute('nomodule'),
+              placeholder: placeholder,
+            })
+          })
+          return list
+        }
+
+        function runScript(spec) {
+          return new Promise(function (resolve) {
+            var script = document.createElement('script')
+            if (spec.type) script.type = spec.type
+            if (spec.id) script.id = spec.id
+            if (spec.crossOrigin) script.crossOrigin = spec.crossOrigin
+            if (spec.integrity) script.integrity = spec.integrity
+            if (spec.noModule) script.noModule = true
+
+            var mount = function () {
+              if (spec.placeholder && spec.placeholder.parentNode) {
+                spec.placeholder.parentNode.replaceChild(script, spec.placeholder)
+              } else {
+                document.body.appendChild(script)
+              }
+            }
+
+            if (!spec.src) {
+              script.textContent = spec.code || ''
+              mount()
+              resolve()
+              return
+            }
+
+            script.async = false
+            script.src = spec.src
+            var doneFlag = false
+            var timer = window.setTimeout(finish, SCRIPT_TIMEOUT_MS)
+            function finish() {
+              if (doneFlag) return
+              doneFlag = true
+              window.clearTimeout(timer)
+              resolve()
+            }
+            script.addEventListener('load', finish, { once: true })
+            script.addEventListener('error', function () {
+              reportError('外部脚本加载失败：' + spec.src)
+              finish()
+            }, { once: true })
+            mount()
+          })
+        }
+
+        function runChain(specs) {
+          return specs.reduce(function (p, spec) {
+            return p.then(function () { return runScript(spec) })
+          }, Promise.resolve())
+        }
+
+        function observeSize() {
+          if (typeof ResizeObserver === 'function') {
+            var ro = new ResizeObserver(scheduleMeasure)
+            if (rootEl) ro.observe(rootEl)
+            if (document.body) ro.observe(document.body)
+          }
+          if (typeof MutationObserver === 'function' && document.body) {
+            new MutationObserver(scheduleMeasure).observe(document.body, {
+              childList: true,
+              subtree: true,
+              attributes: true,
+              characterData: true,
+            })
+          }
+          document.addEventListener('load', scheduleMeasure, true)
+          window.addEventListener('load', scheduleMeasure)
+          if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(scheduleMeasure).catch(function () {})
+          }
+        }
+
+        function renderSandbox(data) {
+          applyThemeTokens(data.themeTokens)
+          if (data.inheritTheme) document.documentElement.classList.add('inherit-theme')
+
+          injectExternalStyles(data.externalStyles)
+          if (typeof data.css === 'string' && data.css) {
+            var styleEl = document.createElement('style')
+            styleEl.id = 'user-style'
+            styleEl.textContent = data.css
+            document.head.appendChild(styleEl)
+          }
+
+          if (rootEl) rootEl.innerHTML = typeof data.html === 'string' ? data.html : ''
+          var htmlScripts = extractHtmlScripts()
+          observeSize()
+          scheduleMeasure()
+
+          var extScripts = (Array.isArray(data.externalScripts) ? data.externalScripts : [])
+            .filter(isSafeHttps)
+            .map(function (src) { return { src: src.trim() } })
+
+          runChain(extScripts)
+            .then(function () { return runChain(htmlScripts) })
+            .then(function () {
+              if (typeof data.js === 'string' && data.js.trim()) {
+                return runScript({ id: 'user-script', type: data.jsModule ? 'module' : '', code: data.js })
+              }
+            })
+            .then(scheduleMeasure)
+        }
+
+        window.addEventListener('error', function (e) {
+          reportError(e.message || (e.error && e.error.message) || '沙箱脚本运行异常', e.lineno, e.colno)
+        })
+        window.addEventListener('unhandledrejection', function (e) {
+          var r = e.reason
+          reportError(r instanceof Error ? r.message : typeof r === 'string' ? r : '未处理的异步异常')
+        })
+        window.addEventListener('message', function (e) {
+          if (e.source !== window.parent) return
+          var d = e.data
+          if (!d || typeof d !== 'object' || d.type !== 'sandbox:render' || d.instanceId !== instanceId) return
+          if (hasRendered) return
+          hasRendered = true
+          renderSandbox(d)
+        })
+
+        post({ type: 'sandbox:ready', instanceId: instanceId })
+      })()
+    </script>
+  </body>
+</html>

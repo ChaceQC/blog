@@ -145,6 +145,31 @@ def sign_article_render_urls(
     return pattern.sub(replace, content_html)
 
 
+def sign_article_code_render_urls(
+    *,
+    text: str,
+    post_slug: str,
+    expires_seconds: int,
+    secret_key: str,
+) -> str:
+    if not text:
+        return text
+    pattern = _post_render_url_pattern(post_slug)
+
+    def replace(match: re.Match[str]) -> str:
+        file_id = int(match.group("file_id"))
+        access = create_article_render_token(
+            post_slug=post_slug,
+            file_id=file_id,
+            expires_seconds=expires_seconds,
+            secret_key=secret_key,
+        )
+        path = match.group("path")
+        return f"{path}?expires={access.expires}&token={access.token}"
+
+    return pattern.sub(replace, text)
+
+
 def sign_admin_preview_image_urls(
     *,
     content_html: str,
@@ -168,6 +193,32 @@ def sign_admin_preview_image_urls(
         return f"{match.group('prefix')}{preview_path}{match.group('suffix')}"
 
     return pattern.sub(replace, content_html)
+
+
+def sign_admin_preview_code_urls(
+    *,
+    text: str,
+    post_slug: str,
+    expires_seconds: int,
+    secret_key: str,
+) -> str:
+    if not text:
+        return text
+    pattern = _post_render_url_pattern(post_slug)
+
+    def replace(match: re.Match[str]) -> str:
+        file_id = int(match.group("file_id"))
+        access = create_admin_file_preview_token(
+            file_id=file_id,
+            expires_seconds=expires_seconds,
+            secret_key=secret_key,
+        )
+        return (
+            f"/api/admin/files/{file_id}/preview?"
+            f"expires={access.expires}&token={access.token}"
+        )
+
+    return pattern.sub(replace, text)
 
 
 def _create_token(
@@ -235,6 +286,16 @@ def _post_image_src_pattern(post_slug: str) -> re.Pattern[str]:
         + re.escape(post_slug)
         + r'/files/(?P<file_id>\d+)/render)'
         r'(?P<suffix>["\'])',
+    )
+
+
+def _post_render_url_pattern(post_slug: str) -> re.Pattern[str]:
+    return re.compile(
+        r"(?<![A-Za-z0-9_./:-])"
+        r"(?P<path>/?api/public/posts/"
+        + re.escape(post_slug)
+        + r"/files/(?P<file_id>\d+)/render)"
+        r"(?![A-Za-z0-9_/?&#=-])",
     )
 
 

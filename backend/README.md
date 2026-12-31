@@ -85,7 +85,7 @@ backend/
 
 - **后台认证**：使用 Argon2id 校验密码、HttpOnly Cookie 保存短期 Access Token 与轮换 Refresh Token，写操作校验 `X-CSRF-Token` 与细粒度权限。
 - **应用层加密**：后台管理与公开内容接口采用 ECDH 会话协商（`X-Encryption-Session` + 会话隔离 `esid` Cookie + WebSocket 一次性动态 salt），后台登录使用独立的加密信封。
-- **Markdown 与文件访问**：正文经 `markdown-it-py` 渲染（保留 LaTeX 节点）并由 `bleach` 净化 HTML；上传文件校验扩展名、MIME、文件头与图片尺寸上限；上传目录不对外静态暴露，文章图片、缩略图、公开/私有下载及远程头像缓存均走后端签名接口。
+- **Markdown、代码沙箱与文件访问**：正文经 `markdown-it-py` 渲染（保留 LaTeX 与 `::embed[key]` 占位节点）并由 `bleach` 净化 HTML；文章额外支持本文私有 `embeds`、跨文章共享组件库（`code_components`，正文未定义同名私有组件时自动解析合并，修改后全站同步）与 `content_mode="html"` 整篇原生模式，原始代码仅在前端无同源隔离沙箱中运行，不写入 `content_html`；上传文件校验扩展名、MIME、文件头与图片尺寸上限；上传目录不对外静态暴露，文章图片（含代码组件与原生文档中的站内图片引用）、缩略图、公开/私有下载及远程头像缓存均走后端签名接口。
 - **匿名互动与防刷**：文章浏览去重、匿名点赞防刷、二级楼层匿名评论与评论审核均接入可配置限流与风控规则，详见 [`../docs/anonymous-comments-design.md`](../docs/anonymous-comments-design.md)。
 - **订阅与 SEO**：根路径直接提供 `/rss.xml`、`/sitemap.xml`、`/robots.txt`，支持 ETag 与短时缓存，供订阅器与搜索引擎抓取。
 

@@ -72,6 +72,9 @@ class ContentRepository(ContentPublicQueryMixin):
         seo_description: str | None,
         seo_keywords: str | None,
         published_at,
+        content_mode: str = "markdown",
+        embeds_json: str | None = None,
+        raw_doc_json: str | None = None,
     ) -> Post:
         post = Post(
             title=title,
@@ -79,6 +82,9 @@ class ContentRepository(ContentPublicQueryMixin):
             summary=summary,
             content_md=content_md,
             content_html=content_html,
+            content_mode=content_mode,
+            embeds_json=embeds_json,
+            raw_doc_json=raw_doc_json,
             author_id=author_id,
             status=status,
             visibility=visibility,

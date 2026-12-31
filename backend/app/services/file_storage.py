@@ -94,6 +94,7 @@ def article_render_reference_exists(
     cover_file_id: int | None,
     content_md: str,
     content_html: str,
+    extra_contents: Sequence[str] = (),
 ) -> bool:
     if cover_file_id == file_id:
         return True
@@ -102,7 +103,7 @@ def article_render_reference_exists(
         f"/api/public/posts/{post_slug}/files/{file_id}/render",
         f"api/public/posts/{post_slug}/files/{file_id}/render",
     )
+    haystacks = (content_md, content_html, *extra_contents)
     return any(
-        reference in content_md or reference in content_html
-        for reference in references
+        reference in text for reference in references for text in haystacks
     )

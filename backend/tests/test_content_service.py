@@ -3,9 +3,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from app.schemas.content import PostEmbedBlock, PostRawDocument
 from app.services.content import (
     ContentService,
     ContentSlugExistsError,
+    ContentValidationError,
     CreatePageCommand,
     CreatePostCommand,
     UpdatePageCommand,
@@ -33,6 +35,9 @@ class FakePost:
     word_count: int
     seo_title: str | None
     seo_description: str | None
+    content_mode: str = "markdown"
+    embeds_json: str | None = None
+    raw_doc_json: str | None = None
     view_count: int = 0
     like_count: int = 0
     comment_count: int = 0
@@ -40,6 +45,7 @@ class FakePost:
     category_names: list[str] = field(default_factory=list)
     tag_names: list[str] = field(default_factory=list)
     published_at: object | None = None
+    created_at: object | None = None
     updated_at: object | None = None
     deleted_at: object | None = None
 
@@ -496,3 +502,215 @@ async def test_delete_page_soft_deletes_and_releases_slug() -> None:
     assert deleted.slug == f"about-deleted-{page.id}"
     assert recreated.id != page.id
     assert recreated.slug == "about"
+
+
+@pytest.mark.anyio
+async def test_create_markdown_post_with_embeds_persists_and_tracks_file_usages() -> (
+    None
+):
+    repository = FakeContentRepository()
+    repository.file_ids.update({4, 6})
+    service = ContentService(repository=repository)
+
+    post = await service.create_post(
+        CreatePostCommand(
+            title="带代码组件的文章",
+            slug="embed-post",
+            summary=None,
+            content_md="正文\n\n::embed[hero]",
+            content_mode="markdown",
+            embeds=[
+                PostEmbedBlock(
+                    key="hero",
+                    title="交互卡片",
+                    html='<img src="/api/public/posts/embed-post/files/4/render">',
+                    css=(
+                        ".card{background:url("
+                        "/api/public/posts/embed-post/files/6/render)}"
+                    ),
+                    js="console.log('ok')",
+                    chrome="bare",
+                    height=320,
+                ),
+            ],
+            author_id=1,
+            status="published",
+            visibility="public",
+            cover_file_id=None,
+            seo_title=None,
+            seo_description=None,
+        ),
+    )
+
+    assert '<div class="post-embed-slot" data-embed-key="hero"></div>' in (
+        post.content_html
+    )
+    assert repository.file_usages[("post", post.id)] == [
+        (4, "post_body"),
+        (6, "post_body"),
+    ]
+    admin_read = await service.get_admin_post(post.id)
+    public_read = await service.get_public_post_by_slug("embed-post")
+    assert admin_read.content_mode == "markdown"
+    assert len(admin_read.embeds) == 1
+    assert admin_read.embeds[0].key == "hero"
+    assert admin_read.embeds[0].chrome == "bare"
+    assert admin_read.raw_doc is None
+    assert public_read.embeds[0].height == 320
+
+
+@pytest.mark.anyio
+async def test_create_html_post_leaves_content_html_empty_and_counts_html_words() -> (
+    None
+):
+    repository = FakeContentRepository()
+    repository.file_ids.add(9)
+    service = ContentService(repository=repository)
+
+    post = await service.create_post(
+        CreatePostCommand(
+            title="整篇原生文章",
+            slug="raw-html-post",
+            summary="原生摘要",
+            content_md="",
+            content_mode="html",
+            raw_doc=PostRawDocument(
+                html=(
+                    "<style>.hero{color:red}</style>"
+                    "<script>const x = 'ignored';</script>"
+                    "<main><h1>原生展示</h1>"
+                    '<img src="/api/public/posts/raw-html-post/files/9/render">'
+                    "<p>Hello world</p></main>"
+                ),
+                css=".hero{padding:12px}",
+            ),
+            author_id=1,
+            status="published",
+            visibility="public",
+            cover_file_id=None,
+            seo_title=None,
+            seo_description=None,
+        ),
+    )
+
+    assert post.content_mode == "html"
+    assert post.content_html == ""
+    assert post.word_count == 6
+    assert repository.file_usages[("post", post.id)] == [(9, "post_body")]
+
+    list_items = await service.list_public_posts(limit=10, offset=0)
+    assert list_items[0].word_count == 6
+    assert not hasattr(list_items[0], "raw_doc")
+
+    detail = await service.get_public_post_by_slug("raw-html-post")
+    assert detail.content_mode == "html"
+    assert detail.content_html == ""
+    assert detail.raw_doc is not None
+    assert "<h1>原生展示</h1>" in detail.raw_doc.html
+
+
+@pytest.mark.anyio
+async def test_update_post_switches_content_mode_and_validates_merged_state() -> None:
+    repository = FakeContentRepository()
+    repository.file_ids.update({10, 11})
+    service = ContentService(repository=repository)
+
+    post = await service.create_post(
+        CreatePostCommand(
+            title="模式切换文章",
+            slug="switch-post",
+            summary=None,
+            content_md="初始正文",
+            author_id=1,
+            status="draft",
+            visibility="public",
+            cover_file_id=None,
+            seo_title=None,
+            seo_description=None,
+        ),
+    )
+
+    with pytest.raises(ContentValidationError):
+        await service.update_post(
+            post_id=post.id,
+            command=UpdatePostCommand(content_mode="html"),
+        )
+
+    switched = await service.update_post(
+        post_id=post.id,
+        command=UpdatePostCommand(
+            content_mode="html",
+            content_md="",
+            raw_doc=PostRawDocument(
+                html=(
+                    "<section><h1>原生模式</h1>"
+                    '<img src="/api/public/posts/switch-post/files/10/render">'
+                    "</section>"
+                ),
+            ),
+        ),
+    )
+    assert switched.content_mode == "html"
+    assert switched.content_html == ""
+    assert switched.word_count == 4
+    assert repository.file_usages[("post", post.id)] == [(10, "post_body")]
+
+    with pytest.raises(ContentValidationError):
+        await service.update_post(
+            post_id=post.id,
+            command=UpdatePostCommand(raw_doc=None),
+        )
+
+    with pytest.raises(ContentValidationError):
+        await service.update_post(
+            post_id=post.id,
+            command=UpdatePostCommand(content_mode="markdown"),
+        )
+
+    reverted = await service.update_post(
+        post_id=post.id,
+        command=UpdatePostCommand(
+            content_mode="markdown",
+            content_md="回到正文 ![图](/api/public/posts/switch-post/files/11/render)",
+            raw_doc=None,
+        ),
+    )
+    assert reverted.content_mode == "markdown"
+    assert "<p>回到正文" in reverted.content_html
+    assert reverted.raw_doc_json is None
+    assert repository.file_usages[("post", post.id)] == [(11, "post_body")]
+
+
+@pytest.mark.anyio
+async def test_legacy_post_without_code_embed_fields_reads_defaults() -> None:
+    repository = FakeContentRepository()
+    legacy = FakePost(
+        id=99,
+        title="历史文章",
+        slug="legacy-post",
+        summary=None,
+        content_md="旧内容",
+        content_html="<p>旧内容</p>",
+        author_id=1,
+        status="published",
+        visibility="public",
+        cover_file_id=None,
+        word_count=3,
+        seo_title=None,
+        seo_description=None,
+        content_mode="",
+        embeds_json=None,
+        raw_doc_json=None,
+    )
+    repository.posts.append(legacy)
+    service = ContentService(repository=repository)
+
+    admin_item = await service.get_admin_post(99)
+    public_item = await service.get_public_post_by_slug("legacy-post")
+
+    assert admin_item.content_mode == "markdown"
+    assert admin_item.embeds == []
+    assert admin_item.raw_doc is None
+    assert public_item.content_mode == "markdown"
+    assert public_item.embeds == []
+    assert public_item.raw_doc is None

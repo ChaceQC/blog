@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from app.schemas.auth import AuthSessionResponse, AuthUserResponse
 from app.schemas.content import (
+    AdminCodeComponentItem,
     AdminPageItem,
     AdminPostItem,
     PublicPageDetail,
@@ -41,6 +42,7 @@ TYPE_BLOCK_PATTERN = re.compile(
 FIELD_PATTERN = re.compile(r"^\s*(?P<name>\w+)(?P<optional>\?)?: (?P<type>.+)$")
 
 CONTRACT_TYPES = [
+    ("features/content/types.ts", "AdminCodeComponentItem", AdminCodeComponentItem),
     ("features/content/types.ts", "AdminPostItem", AdminPostItem),
     ("features/content/types.ts", "AdminPageItem", AdminPageItem),
     ("features/files/types.ts", "AdminFileItem", AdminFileItem),
@@ -77,6 +79,10 @@ TYPE_ALIAS_NORMALIZATION = {
     "AuthUser": "record",
     "ContentStatus": "string",
     "FileVisibility": "string",
+    "PostContentMode": "string",
+    "PostEmbedBlock": "record",
+    "PostEmbedChrome": "string",
+    "PostRawDocument": "record",
     "PostVisibility": "string",
 }
 
@@ -165,6 +171,13 @@ def _normalize_typescript_type(value: str) -> str:
     literal_union = re.fullmatch(r"(?:'[^']+'(?:\|'[^']+')*)", normalized)
     if literal_union is not None:
         return "string"
+    if "|" in normalized:
+        parts = [
+            _normalize_typescript_type(part)
+            for part in normalized.split("|")
+            if part.strip()
+        ]
+        return "|".join(dict.fromkeys(parts))
     if normalized.endswith("[]"):
         item_type = normalized.removesuffix("[]")
         return f"{_normalize_typescript_type(item_type)}[]"

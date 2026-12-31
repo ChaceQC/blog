@@ -1,5 +1,42 @@
 # 项目进度
 
+## 2026-12-31
+
+### 已完成
+
+- 为文章模块（`posts`）实现 HTML / CSS / JS 渲染能力与后台双模式写作体验（独立页面 `pages` 暂不动）：
+  - **后端数据与接口**：新增 Alembic 迁移 `20261231_0016_post_code_embeds.py`（`posts` 新增 `content_mode`、`embeds_json`、`raw_doc_json`），新增 `backend/app/schemas/content_embeds.py` 与 `backend/app/services/content_embeds.py`，更新文章 CRUD、预览接口、公开详情接口、审计日志脱敏白名单、文章字数统计（`count_html_words`）及站内图片引用/签名链路。
+  - **Markdown 占位符解析**：在 `backend/app/providers/markdown.py` 注册 `::embed[key]` 自定义块级规则（忽略代码块内文本），通过 `bleach` 白名单与 `_PostEmbedSlotAttributeFilter` 仅成对放行合法占位 `div`，普通正文清洗强度不降。
+  - **隔离沙箱与 Nginx CSP**：新增无构建混淆的独立沙箱页 `frontend/public/embed-sandbox.html` 与容器组件 `frontend/src/components/CodeEmbedFrame.tsx`（强制无 `allow-same-origin` 权限、`postMessage` 握手渲染、主题变量注入、自动撑高、运行报错上报、站内相对图片路径补全与重置重建）；在 `deploy/nginx/templates/blog.conf.template` 中主站保留严格 CSP 并显式补充 `frame-src 'self'`，仅对 `/embed-sandbox.html` 单独放行 `X-Frame-Options: SAMEORIGIN` 与沙箱 CSP（含 `https:` 外链 CDN）。
+  - **前台渲染**：升级 `frontend/src/components/MathHtml.tsx` 通过 React Portal 挂载 `.post-embed-slot` 组件；升级 `frontend/src/routes/public/PostDetailPage.tsx` 支持整篇原生 `html` 模式纯净无悬浮条展示及 Markdown 内嵌组件卡片/无边框展示。
+  - **后台写作工作台**：新增共享类型 `frontend/src/features/content/embedTypes.ts`、可复用代码工作台 `CodeWorkbench.tsx`（HTML/CSS/JS/外部 CDN 标签页、ES Module 开关、常用 CDN 快捷预设、高度模式、主题继承开关、350ms 防抖实时预览与运行报错条）及代码组件库抽屉 `PostEmbedsDrawer.tsx`（新建/复制/删除、引用状态徽标、一键插入 `::embed[key]`、改名同步替换正文占位符）；接入 `AdminPostsPage.tsx`、`useAdminPostEditor.ts` 与 `postForm.ts` 双模式无损切换及完整预览弹窗。
+  - **跨文章共享代码组件库（`code_components`）**：
+    - 后端新增 Alembic 迁移 `20261231_0017_code_components.py`、`CodeComponent` 模型、`/api/admin/code-components` CRUD 加密接口（复用 `post:read` / `post:write`、CSRF 与脱敏审计日志）、软删除释放 `key` 与精确 `usage_count` 统计；`GET /api/public/posts/{slug}` 与 `POST /api/admin/posts/preview` 自动按正文 `::embed[key]` 补齐共享组件（本文私有同 `key` 优先，且不污染文章自身的 `embeds_json`）。
+    - 前端侧边栏「内容」分组下新增独立「组件库」管理页（`/admin/components`，`AdminCodeComponentsPage.tsx`），支持搜索、分类筛选、引用数展示、删除前引用数量确认与实时沙箱编辑；文章编辑页 `PostEmbedsDrawer` 升级为「本文组件 / 共享组件库」双标签，支持本文组件一键「存入共享库」、共享组件「直接引用」或「复制到本文」；新增统一纸墨风下拉/组合选择组件 `PaperSelectField.tsx` 替换原生 `<datalist>` 与 `<select>`，并关闭代码编辑器与源码面板的等宽字体连字。
+- 同步更新 `README.md`、`backend/README.md`、`frontend/README.md`、`deploy/README.md` 与 `PROJECT_PLAN.md`。
+
+### 状态
+
+- 已完成全部前后端实现、本地实操联调、样式收尾、文档同步与最终测试构建；已关闭临时演示服务并释放 `15173` / `18080` 端口，提交推送 `dev` 并合并到 `main`。
+
+### 阻塞与风险
+
+- 生产环境若复用宿主机 Nginx，需按 `deploy/nginx/templates/blog.conf.template` 同步补充 `/embed-sandbox.html` 的独立 CSP 与 `X-Frame-Options: SAMEORIGIN`。
+- 本机 MySQL 服务当前未启动，线上或本地切回 MySQL 时需先执行 `uv run alembic upgrade head` 应用 `20261231_0016` 与 `20261231_0017` 迁移。
+
+### 下一步
+
+- 部署更新到生产环境时执行 `uv run alembic upgrade head` 并同步 Nginx 配置，抽检文章 Markdown 嵌入组件、整篇原生 HTML 模式与跨文章共享组件库的线上表现。
+
+### 验证
+
+- 后端 `uv run ruff check`：通过。
+- 后端 `uv run pytest -q`：355 passed, 2 skipped（含 24 项 `test_frontend_contract.py` 契约测试全部通过）。
+- 后端 Alembic 迁移：`uv run alembic heads` 单 head `20261231_0017 (head)`，MySQL DDL 预演与临时 SQLite `upgrade`/`downgrade` 通过。
+- 前端 `npm run lint`：0 错误、0 警告。
+- 前端 `npm test`：13 个测试文件、65 条用例全部通过。
+- 前端 `npm run build`：`tsc -b && vite build && gzip-dist` 通过，`dist/embed-sandbox.html` 产物就绪。
+
 ## 2026-11-29
 
 ### 本轮计划

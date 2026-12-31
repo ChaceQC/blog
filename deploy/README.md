@@ -92,6 +92,7 @@ docker rm "$CID"
 3. 传递真实客户端头 `X-Real-IP`、`X-Forwarded-For`、`X-Forwarded-Proto`，并在 `backend.env` 的 `BLOG_TRUSTED_PROXY_HOSTS` 中包含后端看到的代理/Docker 网关网段（如 `["172.16.0.0/12"]`）。
 4. 保持 `client_max_body_size 20m` 与后端 `BLOG_UPLOAD_MAX_SIZE_BYTES` 一致，开启 `gzip_static on`。
 5. **不要**把上传文件目录映射为 Nginx 静态路径，所有文件与图片访问均由后端签名接口授权。
+6. 为 `/embed-sandbox.html` 单独配置 `X-Frame-Options: SAMEORIGIN` 与沙箱专用 CSP（`frame-ancestors 'self'` 并放行沙箱内联脚本与 `https:` CDN），主站保持 `X-Frame-Options: DENY`、严格 CSP 并显式包含 `frame-src 'self'`。
 
 ---
 

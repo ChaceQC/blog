@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Path, Query, Request, status
 
 from app.api.dependencies import (
+    CodeComponentServiceDependency,
     EncryptionSessionManagerDependency,
     LogServiceDependency,
     PostInteractionServiceDependency,
@@ -32,6 +33,10 @@ from app.schemas.content import (
 from app.schemas.encryption import EncryptedApiRequest, EncryptedApiResponse
 from app.schemas.pagination import PAGE_OFFSET_MAX
 from app.services.content import ContentNotFoundError
+from app.services.content_embeds import (
+    sign_public_post_embeds,
+    sign_public_post_raw_doc,
+)
 from app.services.content_read_models import PublicPostDetailRead, PublicPostRead
 from app.services.files import create_article_render_token, sign_article_render_urls
 from app.services.post_interactions import PostInteractionRiskLimited
@@ -231,6 +236,7 @@ async def get_public_post(
     ],
     request: Request,
     service: PublicContentServiceDependency,
+    code_components: CodeComponentServiceDependency,
     encryption_manager: EncryptionSessionManagerDependency,
     settings: SettingsDependency,
     logs: LogServiceDependency,
@@ -256,10 +262,30 @@ async def get_public_post(
         expires_seconds=settings.file_temporary_url_expire_seconds,
         secret_key=settings.file_token_signing_key,
     )
+    resolved_embeds = (
+        await code_components.resolve_embeds_for_markdown(
+            content_html=detail.content_html,
+            local_embeds=detail.embeds,
+        )
+        if detail.content_mode == "markdown"
+        else detail.embeds
+    )
     signed_detail = detail.model_copy(
         update={
             "content_html": sign_article_render_urls(
                 content_html=detail.content_html,
+                post_slug=detail.slug,
+                expires_seconds=settings.file_temporary_url_expire_seconds,
+                secret_key=settings.file_token_signing_key,
+            ),
+            "embeds": sign_public_post_embeds(
+                resolved_embeds,
+                post_slug=detail.slug,
+                expires_seconds=settings.file_temporary_url_expire_seconds,
+                secret_key=settings.file_token_signing_key,
+            ),
+            "raw_doc": sign_public_post_raw_doc(
+                detail.raw_doc,
                 post_slug=detail.slug,
                 expires_seconds=settings.file_temporary_url_expire_seconds,
                 secret_key=settings.file_token_signing_key,

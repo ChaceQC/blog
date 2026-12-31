@@ -6,7 +6,12 @@ LOG_USER_AGENT_MAX_LENGTH = 500
 
 AUDIT_PAYLOAD_ALLOWED_KEYS = frozenset(
     {
+        "category",
         "changed_fields",
+        "chrome",
+        "content_mode",
+        "embed_count",
+        "key",
         "status",
         "visibility",
         "public_listed",

@@ -2,6 +2,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from app.schemas.content_embeds import (
+    PostContentMode,
+    PostEmbedBlock,
+    PostRawDocument,
+)
 from app.services.update_commands import UNSET, UnsetType
 
 
@@ -21,6 +26,9 @@ class CreatePostCommand:
     category_names: Sequence[str] = ()
     tag_names: Sequence[str] = ()
     published_at: datetime | None = None
+    content_mode: PostContentMode = "markdown"
+    embeds: Sequence[PostEmbedBlock] = ()
+    raw_doc: PostRawDocument | None = None
 
 
 @dataclass(frozen=True)
@@ -40,7 +48,10 @@ class UpdatePostCommand:
     title: str | UnsetType = UNSET
     slug: str | UnsetType = UNSET
     summary: str | None | UnsetType = UNSET
-    content_md: str | UnsetType = UNSET
+    content_md: str | None | UnsetType = UNSET
+    content_mode: PostContentMode | None | UnsetType = UNSET
+    embeds: Sequence[PostEmbedBlock] | None | UnsetType = UNSET
+    raw_doc: PostRawDocument | None | UnsetType = UNSET
     status: str | UnsetType = UNSET
     visibility: str | UnsetType = UNSET
     cover_file_id: int | None | UnsetType = UNSET

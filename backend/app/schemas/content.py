@@ -1,7 +1,24 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.schemas.content_embeds import (
+    EMBED_BLOCK_MAX_CODE_LENGTH,
+    EMBED_KEY_PATTERN,
+    POST_EMBEDS_MAX_COUNT,
+    AdminCodeComponentItem,
+    AdminCodeComponentListResponse,
+    CodeComponentCreateRequest,
+    CodeComponentUpdateRequest,
+    PostCodePayload,
+    PostContentMode,
+    PostEmbedBlock,
+    PostEmbedChrome,
+    PostRawDocument,
+    validate_post_content_consistency,
+    validate_unique_embed_keys,
+)
 
 ContentStatus = Literal["draft", "published", "scheduled", "archived"]
 PostVisibility = Literal["public", "hidden", "private"]
@@ -15,7 +32,13 @@ class PostCreateRequest(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     slug: str = Field(min_length=1, max_length=220, pattern=SLUG_PATTERN)
     summary: str | None = Field(default=None, max_length=500)
-    content_md: str = Field(min_length=1, max_length=CONTENT_MD_MAX_LENGTH)
+    content_md: str = Field(default="", max_length=CONTENT_MD_MAX_LENGTH)
+    content_mode: PostContentMode = "markdown"
+    embeds: list[PostEmbedBlock] = Field(
+        default_factory=list,
+        max_length=POST_EMBEDS_MAX_COUNT,
+    )
+    raw_doc: PostRawDocument | None = None
     status: ContentStatus = "draft"
     visibility: PostVisibility = "public"
     cover_file_id: int | None = Field(default=None, ge=1)
@@ -27,6 +50,16 @@ class PostCreateRequest(BaseModel):
     published_at: datetime | None = None
 
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="after")
+    def validate_content(self) -> "PostCreateRequest":
+        validate_unique_embed_keys(self.embeds)
+        validate_post_content_consistency(
+            content_mode=self.content_mode,
+            content_md=self.content_md,
+            raw_doc=self.raw_doc,
+        )
+        return self
 
 
 class PostUpdateRequest(BaseModel):
@@ -40,9 +73,14 @@ class PostUpdateRequest(BaseModel):
     summary: str | None = Field(default=None, max_length=500)
     content_md: str | None = Field(
         default=None,
-        min_length=1,
         max_length=CONTENT_MD_MAX_LENGTH,
     )
+    content_mode: PostContentMode | None = None
+    embeds: list[PostEmbedBlock] | None = Field(
+        default=None,
+        max_length=POST_EMBEDS_MAX_COUNT,
+    )
+    raw_doc: PostRawDocument | None = None
     status: ContentStatus | None = None
     visibility: PostVisibility | None = None
     cover_file_id: int | None = Field(default=None, ge=1)
@@ -55,16 +93,41 @@ class PostUpdateRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    @model_validator(mode="after")
+    def validate_embeds(self) -> "PostUpdateRequest":
+        if self.embeds is not None:
+            validate_unique_embed_keys(self.embeds)
+        return self
+
 
 class PostPreviewRequest(BaseModel):
     slug: str = Field(min_length=1, max_length=220, pattern=SLUG_PATTERN)
-    content_md: str = Field(min_length=1, max_length=CONTENT_MD_MAX_LENGTH)
+    content_mode: PostContentMode = "markdown"
+    content_md: str = Field(default="", max_length=CONTENT_MD_MAX_LENGTH)
+    embeds: list[PostEmbedBlock] = Field(
+        default_factory=list,
+        max_length=POST_EMBEDS_MAX_COUNT,
+    )
+    raw_doc: PostRawDocument | None = None
 
     model_config = ConfigDict(extra="forbid")
 
+    @model_validator(mode="after")
+    def validate_content(self) -> "PostPreviewRequest":
+        validate_unique_embed_keys(self.embeds)
+        validate_post_content_consistency(
+            content_mode=self.content_mode,
+            content_md=self.content_md,
+            raw_doc=self.raw_doc,
+        )
+        return self
+
 
 class PostPreviewResponse(BaseModel):
+    content_mode: PostContentMode
     content_html: str
+    embeds: list[PostEmbedBlock]
+    raw_doc: PostRawDocument | None
 
     model_config = ConfigDict(extra="forbid")
 
@@ -76,6 +139,9 @@ class AdminPostItem(BaseModel):
     summary: str | None
     content_md: str
     content_html: str
+    content_mode: PostContentMode = "markdown"
+    embeds: list[PostEmbedBlock] = Field(default_factory=list)
+    raw_doc: PostRawDocument | None = None
     status: str
     visibility: str
     cover_file_id: int | None = None
@@ -122,7 +188,10 @@ class PublicPostItem(BaseModel):
 
 
 class PublicPostDetail(PublicPostItem):
+    content_mode: PostContentMode = "markdown"
     content_html: str
+    embeds: list[PostEmbedBlock] = Field(default_factory=list)
+    raw_doc: PostRawDocument | None = None
 
 
 class VisitorFingerprintLegacyRef(BaseModel):
@@ -265,3 +334,45 @@ class AdminPageListResponse(BaseModel):
     items: list[AdminPageItem]
 
     model_config = ConfigDict(extra="forbid")
+
+
+__all__ = [
+    "CONTENT_MD_MAX_LENGTH",
+    "EMBED_BLOCK_MAX_CODE_LENGTH",
+    "EMBED_KEY_PATTERN",
+    "SLUG_PATTERN",
+    "TAXONOMY_NAME_MAX_LENGTH",
+    "AdminCodeComponentItem",
+    "AdminCodeComponentListResponse",
+    "AdminPageItem",
+    "AdminPageListResponse",
+    "AdminPostItem",
+    "AdminPostListResponse",
+    "CodeComponentCreateRequest",
+    "CodeComponentUpdateRequest",
+    "ContentStatus",
+    "PageCreateRequest",
+    "PageUpdateRequest",
+    "PostCodePayload",
+    "PostContentMode",
+    "PostCreateRequest",
+    "PostEmbedBlock",
+    "PostEmbedChrome",
+    "PostPreviewRequest",
+    "PostPreviewResponse",
+    "PostRawDocument",
+    "PostUpdateRequest",
+    "PostVisibility",
+    "PublicPageDetail",
+    "PublicPostDetail",
+    "PublicPostInteractionRequest",
+    "PublicPostInteractionState",
+    "PublicPostItem",
+    "PublicPostLikeRequest",
+    "PublicPostListResponse",
+    "PublicTaxonomyItem",
+    "PublicTaxonomyListResponse",
+    "TaxonomyName",
+    "VisitorFingerprint",
+    "VisitorFingerprintLegacyRef",
+]
