@@ -379,6 +379,11 @@ deploy/
 | PATCH | `/api/admin/posts/{id}` | 更新文章 |
 | POST | `/api/admin/posts/{id}/publish` | 发布文章 |
 | POST | `/api/admin/posts/preview` | 不落库渲染文章预览 |
+| GET | `/api/admin/code-components` | 跨文章共享代码组件库列表（含每项引用文章数） |
+| POST | `/api/admin/code-components` | 创建共享代码组件 |
+| GET | `/api/admin/code-components/{id}` | 共享代码组件详情 |
+| PATCH | `/api/admin/code-components/{id}` | 更新共享代码组件 |
+| DELETE | `/api/admin/code-components/{id}` | 软删除共享代码组件并释放 `key` |
 | GET | `/api/admin/pages` | 后台页面列表 |
 | POST | `/api/admin/pages` | 创建页面 |
 | GET | `/api/admin/pages/{id}` | 后台页面详情 |
@@ -503,8 +508,11 @@ deploy/
 | title | VARCHAR(200) | 标题 |
 | slug | VARCHAR(220) | URL slug，唯一 |
 | summary | VARCHAR(500) | 摘要 |
-| content_md | LONGTEXT | Markdown 原文，允许包含 LaTeX 公式语法 |
-| content_html | LONGTEXT | Markdown 与 LaTeX 渲染后的 HTML |
+| content_md | LONGTEXT | Markdown 原文，允许包含 LaTeX 公式与 `::embed[key]` 占位语法（`html` 模式可为空） |
+| content_html | LONGTEXT | Markdown 与 LaTeX 渲染并清洗后的 HTML（`html` 模式保持空字符串） |
+| content_mode | VARCHAR(16) | 内容模式：`markdown`（默认）或 `html`（整篇原生沙箱） |
+| embeds_json | LONGTEXT | Markdown 模式下的文章代码组件 JSON 数组（HTML/CSS/JS、外链 CDN、高度与外观配置） |
+| raw_doc_json | LONGTEXT | 整篇原生模式下的代码文档 JSON 对象（HTML/CSS/JS、外链 CDN、高度与主题继承配置） |
 | cover_file_id | BIGINT UNSIGNED | 封面图 |
 | author_id | BIGINT UNSIGNED | 作者 |
 | status | VARCHAR(32) | draft, published, scheduled, archived |
@@ -528,6 +536,28 @@ deploy/
 - 唯一索引：`uk_posts_slug(slug)`。
 - 普通索引：`idx_posts_status_published(status, published_at)`。
 - 普通索引：`idx_posts_author(author_id)`。
+
+#### code_components
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| id | BIGINT UNSIGNED | 主键 |
+| key | VARCHAR(48) | 全局唯一组件标识（对应文章 `::embed[key]`；软删除时追加 `-deleted-{id}` 释放） |
+| title | VARCHAR(120) | 组件标题 |
+| description | VARCHAR(255) | 简短用途说明 |
+| category | VARCHAR(64) | 分类标签 |
+| chrome | VARCHAR(16) | 展示外观：`card` 或 `bare` |
+| payload_json | LONGTEXT | 序列化后的 `PostCodePayload` JSON（HTML/CSS/JS、外链 CDN、高度与主题继承配置） |
+| author_id | BIGINT UNSIGNED | 创建人 |
+| created_at | DATETIME(6) | 创建时间 |
+| updated_at | DATETIME(6) | 更新时间 |
+| deleted_at | DATETIME(6) | 软删除时间 |
+
+索引建议：
+
+- 唯一索引：`uq_code_components_key(key)`。
+- 普通索引：`idx_code_components_deleted_updated(deleted_at, updated_at)`。
+- 普通索引：`idx_code_components_category(category)`。
 
 #### post_likes
 
@@ -940,6 +970,7 @@ HTTPS 是公网传输的强制底座，应用层加密作为额外防护分两�
 
 - Markdown 与 LaTeX 渲染结果必须 HTML sanitize，公式渲染输出不得绕过清洗策略。
 - 后台内容管理已使用 `markdown-it-py` 渲染 Markdown，支持标题、列表、强调、分隔线、表格等常用语法；使用 `mdit-py-plugins` 保留行内与块级 LaTeX 公式节点，并通过 `bleach` 对生成 HTML 做 sanitize；前端展示已接入 KaTeX 公式渲染样式。
+- 文章支持 Markdown 内嵌代码组件（`::embed[key]` + `embeds_json`）、跨文章共享代码组件库（`code_components`，文章未定义同名私有组件时由后端自动解析合并）与整篇原生 HTML/CSS/JS 模式（`content_mode="html"` + `raw_doc_json`）：`bleach` 仅对同时具备合法 `class="post-embed-slot"` 与 `data-embed-key` 的占位 `div` 放行，原始 HTML/CSS/JS 不写入 `content_html`，统一在无 `allow-same-origin` 权限的隔离 `iframe`（`/embed-sandbox.html`）中执行；外部样式/脚本链接限制为 `https://`；Nginx 仅对 `/embed-sandbox.html` 单独放行 `X-Frame-Options: SAMEORIGIN` 与沙箱 CSP，主站与后台保持原有严格 CSP 与 `DENY` 策略。
 - 友链 URL 只允许 `http`、`https`，站点导航和站点资料公开链接允许 `http`、`https`、`mailto` 和站内路径，禁止 `javascript:` 等危险协议；友链健康检查还必须拒绝解析到 localhost、内网、链路本地和 metadata 地址的目标，并校验每次重定向目标。
 - 文章详情页、友链页、小网站跳转页输出内容时统一转义。
 - 外链打开可加 `rel="noopener noreferrer"`。

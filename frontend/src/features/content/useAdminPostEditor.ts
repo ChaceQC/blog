@@ -13,13 +13,17 @@ import {
   publishAdminPost,
   updateAdminPost,
 } from './api.ts'
+import { createEmptyCodePayload } from './embedTypes.ts'
 import {
   createEmptyPostForm,
   formatPostSaveError,
+  formToPreviewInput,
+  isCodePayloadEmpty,
   normalizePostForm,
   postToForm,
   postToPreviewInput,
-  slugPattern,
+  validatePostForm,
+  validatePostPreview,
 } from './postForm.ts'
 
 import type { AuthSession } from '../auth/session.ts'
@@ -27,7 +31,10 @@ import type {
   AdminPostItem,
   AdminPostListResponse,
   ContentStatus,
+  PostContentMode,
   PostFormPayload,
+  PostPreviewPayload,
+  PostPreviewResponse,
 } from './types.ts'
 
 const emptyPosts: AdminPostItem[] = []
@@ -43,10 +50,9 @@ export function useAdminPostEditor(
   const { notify } = useAdminFeedback()
   const [selectedId, setSelectedId] = useState<number | 'new'>('new')
   const [form, setForm] = useState<PostFormPayload | null>(null)
-  const [previewInput, setPreviewInput] = useState<{
-    content_md: string
-    slug: string
-  } | null>(null)
+  const [previewInput, setPreviewInput] = useState<PostPreviewPayload | null>(
+    null,
+  )
   const [notice, setNotice] = useState<string | null>(null)
   const [listPage, setListPage] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
@@ -106,7 +112,10 @@ export function useAdminPostEditor(
     }
     return (
       form.title.trim().length > 0 ||
+      form.content_mode !== 'markdown' ||
       form.content_md.trim().length > 0 ||
+      form.embeds.length > 0 ||
+      !isCodePayloadEmpty(form.raw_doc) ||
       (form.summary ?? '').trim().length > 0 ||
       form.cover_file_id !== null ||
       form.category_names.length > 0 ||
@@ -114,10 +123,11 @@ export function useAdminPostEditor(
     )
   }, [currentForm, form, savedForm])
 
-  const isBasicValid =
-    currentForm.title.trim().length > 0 &&
-    slugPattern.test(currentForm.slug.trim()) &&
-    currentForm.content_md.trim().length > 0
+  const validationError = useMemo(
+    () => validatePostForm(currentForm),
+    [currentForm],
+  )
+  const isBasicValid = validationError === null
 
   const canSave = canWrite && isBasicValid && (selectedPost === null || hasUnsavedChanges)
   const canSaveDraft = canWrite && isBasicValid
@@ -128,18 +138,44 @@ export function useAdminPostEditor(
     (selectedPost === null ||
       selectedPost.status !== 'published' ||
       hasUnsavedChanges)
+  const previewValidationError = useMemo(
+    () => validatePostPreview(currentForm),
+    [currentForm],
+  )
   const canPreview =
-    session !== null &&
-    canWrite &&
-    slugPattern.test(currentForm.slug.trim()) &&
-    currentForm.content_md.trim().length > 0
+    session !== null && canWrite && previewValidationError === null
+
+  const {
+    slug: previewSlug,
+    content_mode: previewContentMode,
+    content_md: previewContentMd,
+    embeds: previewEmbeds,
+    raw_doc: previewRawDoc,
+  } = currentForm
+  const livePreviewPayload = useMemo(
+    () =>
+      formToPreviewInput({
+        slug: previewSlug,
+        content_mode: previewContentMode,
+        content_md: previewContentMd,
+        embeds: previewEmbeds,
+        raw_doc: previewRawDoc,
+      }),
+    [
+      previewSlug,
+      previewContentMode,
+      previewContentMd,
+      previewEmbeds,
+      previewRawDoc,
+    ],
+  )
+  const previewInputKey = useMemo(
+    () => (previewInput ? JSON.stringify(previewInput) : null),
+    [previewInput],
+  )
 
   const previewQuery = useQuery({
-    queryKey: [
-      'admin-post-preview',
-      previewInput?.slug,
-      previewInput?.content_md,
-    ],
+    queryKey: ['admin-post-preview', previewInputKey],
     queryFn: () => {
       if (!session || !previewInput) {
         throw new Error('预览参数不足')
@@ -154,10 +190,22 @@ export function useAdminPostEditor(
       previewInput !== null,
     staleTime: 10_000,
   })
-  const previewHtml =
-    (canPreview ? previewQuery.data?.content_html : null) ??
-    (!canPreview ? selectedPost?.content_html : null) ??
-    ''
+
+  const previewResult: PostPreviewResponse | null = useMemo(() => {
+    if (canPreview && previewQuery.data) {
+      return previewQuery.data
+    }
+    if (!canPreview && selectedPost) {
+      return {
+        content_mode: selectedPost.content_mode ?? 'markdown',
+        content_html: selectedPost.content_html,
+        embeds: selectedPost.embeds ?? [],
+        raw_doc: selectedPost.raw_doc ?? null,
+      }
+    }
+    return null
+  }, [canPreview, previewQuery.data, selectedPost])
+  const previewHtml = previewResult?.content_html ?? ''
 
   useEffect(() => {
     if (!isPreviewOpen || !canPreview) {
@@ -165,13 +213,10 @@ export function useAdminPostEditor(
     }
 
     const timer = window.setTimeout(() => {
-      setPreviewInput({
-        slug: currentForm.slug.trim(),
-        content_md: currentForm.content_md,
-      })
+      setPreviewInput(livePreviewPayload)
     }, 350)
     return () => window.clearTimeout(timer)
-  }, [canPreview, currentForm.content_md, currentForm.slug, isPreviewOpen])
+  }, [canPreview, isPreviewOpen, livePreviewPayload])
 
   const saveMutation = useMutation({
     mutationFn: async ({
@@ -291,10 +336,34 @@ export function useAdminPostEditor(
     setNotice(null)
   }
 
+  function setContentMode(mode: PostContentMode) {
+    setForm((current) => {
+      const base = current ?? currentForm
+      if (base.content_mode === mode) {
+        return base
+      }
+      if (mode === 'html') {
+        return {
+          ...base,
+          content_mode: 'html',
+          raw_doc: base.raw_doc ?? createEmptyCodePayload(),
+        }
+      }
+      return {
+        ...base,
+        content_mode: 'markdown',
+      }
+    })
+  }
+
   function updateForm<Key extends keyof PostFormPayload>(
     key: Key,
     value: PostFormPayload[Key],
   ) {
+    if (key === 'content_mode') {
+      setContentMode(value as PostContentMode)
+      return
+    }
     setForm((current) => ({ ...(current ?? currentForm), [key]: value }))
   }
 
@@ -303,7 +372,7 @@ export function useAdminPostEditor(
       return
     }
     if (!isBasicValid) {
-      notify('请先填写标题、合法的 Slug 以及正文内容', 'warning')
+      notify(validationError ?? '请先填写标题、合法的 Slug 以及正文内容', 'warning')
       return
     }
     const status: ContentStatus = selectedPost ? selectedPost.status : 'draft'
@@ -327,7 +396,7 @@ export function useAdminPostEditor(
       return
     }
     if (!isBasicValid) {
-      notify('请先填写标题、合法的 Slug 以及正文内容', 'warning')
+      notify(validationError ?? '请先填写标题、合法的 Slug 以及正文内容', 'warning')
       return
     }
     const draftForm: PostFormPayload = {
@@ -348,7 +417,7 @@ export function useAdminPostEditor(
       return
     }
     if (!isBasicValid) {
-      notify('请先填写标题、合法的 Slug 以及正文内容', 'warning')
+      notify(validationError ?? '请先填写标题、合法的 Slug 以及正文内容', 'warning')
       return
     }
     if (!publishedAt.trim()) {
@@ -376,10 +445,7 @@ export function useAdminPostEditor(
 
   function openPostPreview() {
     if (canPreview) {
-      setPreviewInput({
-        slug: currentForm.slug.trim(),
-        content_md: currentForm.content_md,
-      })
+      setPreviewInput(livePreviewPayload)
     }
     setPreviewOpen(true)
   }
@@ -405,6 +471,7 @@ export function useAdminPostEditor(
     posts,
     previewHtml,
     previewQuery,
+    previewResult,
     publishMutation,
     publishNow,
     safeListPage,
@@ -415,6 +482,7 @@ export function useAdminPostEditor(
     searchQuery,
     selectedPost,
     selectPost,
+    setContentMode,
     setListPage,
     setPreviewOpen,
     setSearchQuery: (value: string) => {
@@ -428,13 +496,30 @@ export function useAdminPostEditor(
     startNewPost,
     statusFilter,
     updateForm,
+    validationError,
     visiblePosts,
   }
 }
 
 function postFormSignature(form: PostFormPayload): string {
+  const comparableRawDoc =
+    form.content_mode === 'markdown' && isCodePayloadEmpty(form.raw_doc)
+      ? null
+      : form.raw_doc
   return JSON.stringify({
     ...form,
+    embeds: form.embeds.map((item) => ({
+      ...item,
+      external_styles: [...item.external_styles],
+      external_scripts: [...item.external_scripts],
+    })),
+    raw_doc: comparableRawDoc
+      ? {
+          ...comparableRawDoc,
+          external_styles: [...comparableRawDoc.external_styles],
+          external_scripts: [...comparableRawDoc.external_scripts],
+        }
+      : null,
     category_names: [...form.category_names],
     tag_names: [...form.tag_names],
   })

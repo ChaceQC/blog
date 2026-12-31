@@ -99,6 +99,9 @@ class ContentRepositoryProtocol(Protocol):
         seo_description: str | None,
         seo_keywords: str | None,
         published_at: datetime | None,
+        content_mode: str = "markdown",
+        embeds_json: str | None = None,
+        raw_doc_json: str | None = None,
     ) -> Post: ...
 
     async def replace_post_categories(

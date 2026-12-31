@@ -1,11 +1,14 @@
 import {
+  Blocks,
   Bold,
   CalendarClock,
   ChevronDown,
   ChevronUp,
   Code2,
   Eye,
+  FileCode2,
   FilePlus2,
+  FileText,
   Heading2,
   ImagePlus,
   Link2,
@@ -16,20 +19,27 @@ import {
   Search,
   Trash2,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { AdminModal } from '../../components/AdminModal.tsx'
 import { useAdminFeedback } from '../../components/adminFeedbackContext.ts'
+import { CodeEmbedFrame } from '../../components/CodeEmbedFrame.tsx'
 import { ListPager } from '../../components/ListPager.tsx'
 import { MathHtml } from '../../components/MathHtml.tsx'
 import { StatusBadge, type StatusTone } from '../../components/StatusBadge.tsx'
 import { useAuth } from '../../features/auth/useAuth.ts'
+import { CodeWorkbench } from '../../features/content/CodeWorkbench.tsx'
 import {
   contentStatusLabels,
   postVisibilityLabels,
 } from '../../features/content/contentLabels.ts'
+import {
+  createEmptyCodePayload,
+  extractEmbedKeys,
+} from '../../features/content/embedTypes.ts'
 import { PostCoverPicker } from '../../features/content/PostCoverPicker.tsx'
+import { PostEmbedsDrawer } from '../../features/content/PostEmbedsDrawer.tsx'
 import { PostImageInsertModal } from '../../features/content/PostImageInsertModal.tsx'
 import {
   inputToLabels,
@@ -83,6 +93,7 @@ export function AdminPostsPage() {
   const [showMetaSection, setShowMetaSection] = useState(true)
   const [showSeoSection, setShowSeoSection] = useState(false)
   const [isImageModalOpen, setImageModalOpen] = useState(false)
+  const [isEmbedsDrawerOpen, setEmbedsDrawerOpen] = useState(false)
   const [isScheduleModalOpen, setScheduleModalOpen] = useState(false)
   const [scheduleTime, setScheduleTime] = useState('')
 
@@ -108,8 +119,8 @@ export function AdminPostsPage() {
     listPageSize,
     openPostPreview,
     posts,
-    previewHtml,
     previewQuery,
+    previewResult,
     publishMutation,
     publishNow,
     safeListPage,
@@ -120,6 +131,7 @@ export function AdminPostsPage() {
     searchQuery,
     selectedPost,
     selectPost,
+    setContentMode,
     setListPage,
     setPreviewOpen,
     setSearchQuery,
@@ -127,6 +139,7 @@ export function AdminPostsPage() {
     startNewPost,
     statusFilter,
     updateForm,
+    validationError,
     visiblePosts,
   } = editor
 
@@ -135,6 +148,25 @@ export function AdminPostsPage() {
   const slugInvalid =
     currentForm.slug.trim().length > 0 &&
     !slugPattern.test(currentForm.slug.trim())
+  const hasSavedPreview = Boolean(
+    selectedPost && (selectedPost.content_html || selectedPost.raw_doc?.html),
+  )
+  const rawDocValue = useMemo(
+    () => currentForm.raw_doc ?? createEmptyCodePayload(),
+    [currentForm.raw_doc],
+  )
+  const externalSharedRefCount = useMemo(() => {
+    const localKeys = new Set(
+      currentForm.embeds
+        .map((item) => item.key.trim().toLowerCase())
+        .filter(Boolean),
+    )
+    return extractEmbedKeys(currentForm.content_md).filter(
+      (key) => !localKeys.has(key.toLowerCase()),
+    ).length
+  }, [currentForm.content_md, currentForm.embeds])
+  const totalCodeComponentCount =
+    currentForm.embeds.length + externalSharedRefCount
 
   useEffect(() => {
     if (initialSelectionAppliedRef.current || isLoading) {
@@ -192,6 +224,7 @@ export function AdminPostsPage() {
     if (!(await confirmDiscardIfNeeded())) {
       return
     }
+    setEmbedsDrawerOpen(false)
     selectPost(post)
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
@@ -208,6 +241,7 @@ export function AdminPostsPage() {
     if (!(await confirmDiscardIfNeeded())) {
       return
     }
+    setEmbedsDrawerOpen(false)
     startNewPost()
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
@@ -243,6 +277,37 @@ export function AdminPostsPage() {
     const markdown = `![${altText}](/api/public/posts/${slug}/files/${file.id}/render)`
     insertMarkdownSnippet(markdown)
     notify(`已插入图片 ${file.original_name}`, 'success')
+  }
+
+  function handleInsertEmbedPlaceholder(
+    key: string,
+    options?: { fromShared?: boolean },
+  ) {
+    insertMarkdownSnippet(`\n::embed[${key}]\n`)
+    const hasLocalSameKey = currentForm.embeds.some(
+      (item) => item.key.trim().toLowerCase() === key.trim().toLowerCase(),
+    )
+    if (options?.fromShared && hasLocalSameKey) {
+      notify(
+        `已插入 ::embed[${key}]，但本文已有同名私有组件，正文会优先渲染本文版本`,
+        'warning',
+      )
+      return
+    }
+    notify(`已插入组件占位符 ::embed[${key}]`, 'success')
+  }
+
+  function handleRenameEmbedKeyInMarkdown(oldKey: string, newKey: string) {
+    const escaped = oldKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const nextContent = currentForm.content_md.replace(
+      new RegExp(`::embed\\[${escaped}\\]`, 'g'),
+      `::embed[${newKey}]`,
+    )
+    updateForm('content_md', nextContent)
+    notify(
+      `已将正文中的 ::embed[${oldKey}] 更新为 ::embed[${newKey}]`,
+      'success',
+    )
   }
 
   function openScheduleDialog() {
@@ -430,88 +495,185 @@ export function AdminPostsPage() {
               ) : null}
             </div>
 
-            <div className="field-group">
-              <div className="markdown-toolbar">
-                <div className="markdown-tools">
-                  <button
-                    className="text-button text-button--ghost text-button--sm"
-                    onClick={() => wrapMarkdownSelection('## ', '', '二级标题')}
-                    title="插入标题"
-                    type="button"
-                  >
-                    <Heading2 size={15} strokeWidth={1.8} aria-hidden="true" />
-                    标题
-                  </button>
-                  <button
-                    className="text-button text-button--ghost text-button--sm"
-                    onClick={() => wrapMarkdownSelection('**', '**', '加粗文字')}
-                    title="加粗"
-                    type="button"
-                  >
-                    <Bold size={15} strokeWidth={1.8} aria-hidden="true" />
-                    加粗
-                  </button>
-                  <button
-                    className="text-button text-button--ghost text-button--sm"
-                    onClick={() => wrapMarkdownSelection('> ', '', '引用内容')}
-                    title="引用"
-                    type="button"
-                  >
-                    <Quote size={15} strokeWidth={1.8} aria-hidden="true" />
-                    引用
-                  </button>
-                  <button
-                    className="text-button text-button--ghost text-button--sm"
-                    onClick={() => wrapMarkdownSelection('```\n', '\n```', '代码内容')}
-                    title="代码块"
-                    type="button"
-                  >
-                    <Code2 size={15} strokeWidth={1.8} aria-hidden="true" />
-                    代码
-                  </button>
-                  <button
-                    className="text-button text-button--ghost text-button--sm"
-                    onClick={() =>
-                      wrapMarkdownSelection('[', '](https://)', '链接文字')
-                    }
-                    title="插入链接"
-                    type="button"
-                  >
-                    <Link2 size={15} strokeWidth={1.8} aria-hidden="true" />
-                    链接
-                  </button>
-                  <button
-                    className="text-button text-button--secondary text-button--sm"
-                    onClick={() => setImageModalOpen(true)}
-                    title="从素材库插入公开图片"
-                    type="button"
-                  >
-                    <ImagePlus size={15} strokeWidth={1.8} aria-hidden="true" />
-                    插入素材图片
-                  </button>
-                </div>
+            <div className="editor-mode-bar">
+              <div
+                aria-label="文章内容模式"
+                className="admin-tabs editor-mode-tabs"
+                role="tablist"
+              >
                 <button
-                  className="text-button text-button--secondary text-button--sm admin-preview-trigger"
-                  disabled={!canPreview && !selectedPost?.content_html}
-                  onClick={openPostPreview}
-                  title="预览文章渲染效果"
+                  aria-selected={currentForm.content_mode === 'markdown'}
+                  className={
+                    currentForm.content_mode === 'markdown'
+                      ? 'admin-tab active'
+                      : 'admin-tab'
+                  }
+                  disabled={!canWrite}
+                  onClick={() => setContentMode('markdown')}
+                  role="tab"
                   type="button"
                 >
-                  <Eye size={15} strokeWidth={1.8} aria-hidden="true" />
-                  预览
+                  <FileText size={14} strokeWidth={1.8} aria-hidden="true" />
+                  Markdown 正文
+                </button>
+                <button
+                  aria-selected={currentForm.content_mode === 'html'}
+                  className={
+                    currentForm.content_mode === 'html'
+                      ? 'admin-tab active'
+                      : 'admin-tab'
+                  }
+                  disabled={!canWrite}
+                  onClick={() => {
+                    setEmbedsDrawerOpen(false)
+                    setContentMode('html')
+                  }}
+                  role="tab"
+                  type="button"
+                >
+                  <FileCode2 size={14} strokeWidth={1.8} aria-hidden="true" />
+                  原生 HTML/CSS/JS
                 </button>
               </div>
-              <textarea
-                aria-label="Markdown 正文"
-                className="editor-markdown-input"
-                onChange={(event) => updateForm('content_md', event.target.value)}
-                placeholder="使用 Markdown 撰写正文，支持 LaTeX 数学公式与代码块…"
-                ref={markdownRef}
-                required
-                rows={16}
-                value={currentForm.content_md}
-              />
+              <small className="editor-mode-hint">
+                {currentForm.content_mode === 'html'
+                  ? '整篇将以独立沙箱文档呈现，切换模式不会丢失另一侧草稿'
+                  : currentForm.embeds.length > 0 && externalSharedRefCount > 0
+                    ? `已配置 ${currentForm.embeds.length} 个本文组件，正文另引用 ${externalSharedRefCount} 个共享组件`
+                    : currentForm.embeds.length > 0
+                      ? `已配置 ${currentForm.embeds.length} 个代码组件，可在正文中用 ::embed[标识] 引用`
+                      : externalSharedRefCount > 0
+                        ? `正文已引用 ${externalSharedRefCount} 个共享组件，预览与发布时将自动载入`
+                        : '支持 Markdown、数学公式，也可通过代码组件插入交互模块'}
+              </small>
             </div>
+
+            {currentForm.content_mode === 'markdown' ? (
+              <div className="field-group">
+                <div className="markdown-toolbar">
+                  <div className="markdown-tools">
+                    <button
+                      className="text-button text-button--ghost text-button--sm"
+                      onClick={() => wrapMarkdownSelection('## ', '', '二级标题')}
+                      title="插入标题"
+                      type="button"
+                    >
+                      <Heading2 size={15} strokeWidth={1.8} aria-hidden="true" />
+                      标题
+                    </button>
+                    <button
+                      className="text-button text-button--ghost text-button--sm"
+                      onClick={() => wrapMarkdownSelection('**', '**', '加粗文字')}
+                      title="加粗"
+                      type="button"
+                    >
+                      <Bold size={15} strokeWidth={1.8} aria-hidden="true" />
+                      加粗
+                    </button>
+                    <button
+                      className="text-button text-button--ghost text-button--sm"
+                      onClick={() => wrapMarkdownSelection('> ', '', '引用内容')}
+                      title="引用"
+                      type="button"
+                    >
+                      <Quote size={15} strokeWidth={1.8} aria-hidden="true" />
+                      引用
+                    </button>
+                    <button
+                      className="text-button text-button--ghost text-button--sm"
+                      onClick={() =>
+                        wrapMarkdownSelection('```\n', '\n```', '代码内容')
+                      }
+                      title="代码块"
+                      type="button"
+                    >
+                      <Code2 size={15} strokeWidth={1.8} aria-hidden="true" />
+                      代码
+                    </button>
+                    <button
+                      className="text-button text-button--ghost text-button--sm"
+                      onClick={() =>
+                        wrapMarkdownSelection('[', '](https://)', '链接文字')
+                      }
+                      title="插入链接"
+                      type="button"
+                    >
+                      <Link2 size={15} strokeWidth={1.8} aria-hidden="true" />
+                      链接
+                    </button>
+                    <button
+                      className="text-button text-button--secondary text-button--sm"
+                      onClick={() => setImageModalOpen(true)}
+                      title="从素材库插入公开图片"
+                      type="button"
+                    >
+                      <ImagePlus
+                        size={15}
+                        strokeWidth={1.8}
+                        aria-hidden="true"
+                      />
+                      插入素材图片
+                    </button>
+                    <button
+                      className="text-button text-button--secondary text-button--sm"
+                      onClick={() => setEmbedsDrawerOpen(true)}
+                      title="管理本文代码组件与共享组件库"
+                      type="button"
+                    >
+                      <Blocks size={15} strokeWidth={1.8} aria-hidden="true" />
+                      代码组件 ({totalCodeComponentCount})
+                    </button>
+                  </div>
+                  <button
+                    className="text-button text-button--secondary text-button--sm admin-preview-trigger"
+                    disabled={!canPreview && !hasSavedPreview}
+                    onClick={openPostPreview}
+                    title="预览文章渲染效果"
+                    type="button"
+                  >
+                    <Eye size={15} strokeWidth={1.8} aria-hidden="true" />
+                    预览
+                  </button>
+                </div>
+                <textarea
+                  aria-label="Markdown 正文"
+                  className="editor-markdown-input"
+                  onChange={(event) =>
+                    updateForm('content_md', event.target.value)
+                  }
+                  placeholder="使用 Markdown 撰写正文，支持 LaTeX 数学公式、代码块与 ::embed[组件标识]…"
+                  ref={markdownRef}
+                  required
+                  rows={16}
+                  value={currentForm.content_md}
+                />
+              </div>
+            ) : (
+              <div className="field-group">
+                <div className="markdown-toolbar">
+                  <span className="editor-raw-toolbar-label">
+                    原生文档工作台（HTML / CSS / JS / 外部 CDN）
+                  </span>
+                  <button
+                    className="text-button text-button--secondary text-button--sm admin-preview-trigger"
+                    disabled={!canPreview && !hasSavedPreview}
+                    onClick={openPostPreview}
+                    title="预览文章渲染效果"
+                    type="button"
+                  >
+                    <Eye size={15} strokeWidth={1.8} aria-hidden="true" />
+                    文章预览
+                  </button>
+                </div>
+                <CodeWorkbench
+                  disabled={!canWrite}
+                  key={selectedPost ? `post-${selectedPost.id}` : 'post-new'}
+                  mode="document"
+                  onChange={(nextDoc) => updateForm('raw_doc', nextDoc)}
+                  value={rawDocValue}
+                />
+              </div>
+            )}
 
             <div className="editor-collapsible">
               <button
@@ -637,7 +799,7 @@ export function AdminPostsPage() {
                     <button
                       className="text-button"
                       disabled={!canSave || isBusy}
-                      title={!isBasicValid ? '请先填写标题、合法 Slug 和正文' : undefined}
+                      title={!isBasicValid ? (validationError ?? undefined) : undefined}
                       type="submit"
                     >
                       <Save size={16} strokeWidth={1.8} aria-hidden="true" />
@@ -662,7 +824,7 @@ export function AdminPostsPage() {
                         onClick={publishNow}
                         title={
                           !isBasicValid
-                            ? '请先填写标题、合法 Slug 和正文'
+                            ? (validationError ?? undefined)
                             : '保存当前内容并立即发布'
                         }
                         type="button"
@@ -678,7 +840,7 @@ export function AdminPostsPage() {
                           : 'text-button'
                       }
                       disabled={!canSave || isBusy}
-                      title={!isBasicValid ? '请先填写标题、合法 Slug 和正文' : undefined}
+                      title={!isBasicValid ? (validationError ?? undefined) : undefined}
                       type="submit"
                     >
                       <Save size={16} strokeWidth={1.8} aria-hidden="true" />
@@ -720,18 +882,42 @@ export function AdminPostsPage() {
         onClose={() => setPreviewOpen(false)}
         title="文章预览"
       >
-        {previewHtml ? (
+        {previewResult?.content_mode === 'html' && previewResult.raw_doc ? (
+          <CodeEmbedFrame
+            chrome="bare"
+            payload={previewResult.raw_doc}
+            title={currentForm.title.trim() || '原生页面预览'}
+            variant="document"
+          />
+        ) : previewResult?.content_html ? (
           <MathHtml
             className="content-preview content-preview--modal"
-            html={previewHtml}
+            embeds={previewResult.embeds}
+            html={previewResult.content_html}
           />
         ) : (
-          <p className="empty-state">填写 Slug 和正文后显示预览。</p>
+          <p className="empty-state">
+            {currentForm.content_mode === 'html'
+              ? '填写 Slug 和 HTML 代码后显示预览。'
+              : '填写 Slug 和正文后显示预览。'}
+          </p>
         )}
         {previewQuery.isError ? (
           <p className="form-error">预览暂时无法更新</p>
         ) : null}
       </AdminModal>
+
+      <PostEmbedsDrawer
+        canWrite={canWrite}
+        contentMd={currentForm.content_md}
+        disabled={!canWrite}
+        embeds={currentForm.embeds}
+        isOpen={isEmbedsDrawerOpen}
+        onChangeEmbeds={(nextEmbeds) => updateForm('embeds', nextEmbeds)}
+        onClose={() => setEmbedsDrawerOpen(false)}
+        onInsertPlaceholder={handleInsertEmbedPlaceholder}
+        onRenameKeyInMarkdown={handleRenameEmbedKeyInMarkdown}
+      />
 
       <PostImageInsertModal
         isOpen={isImageModalOpen}

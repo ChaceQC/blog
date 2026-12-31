@@ -57,6 +57,9 @@ def test_public_posts_returns_published_post_list() -> None:
     assert manager.payload["total"] == 1
     assert manager.payload["items"][0]["slug"] == "public-post"
     assert "content_html" not in manager.payload["items"][0]
+    assert "content_mode" not in manager.payload["items"][0]
+    assert "embeds" not in manager.payload["items"][0]
+    assert "raw_doc" not in manager.payload["items"][0]
     assert manager.payload["items"][0]["word_count"] == 8
     assert manager.payload["items"][0]["view_count"] == 649
     assert manager.payload["items"][0]["like_count"] == 11
@@ -574,3 +577,134 @@ def test_public_page_detail_returns_404_for_missing_page() -> None:
     assert response.json()["detail"] == "page not found"
     assert logs.items[0]["access_type"] == "public_page_detail"
     assert logs.items[0]["status_code"] == 404
+
+
+def test_public_post_detail_signs_embed_and_raw_doc_render_urls() -> None:
+    from app.schemas.content import PostEmbedBlock, PostRawDocument
+    from tests.public_content_api_helpers import (
+        UTC,
+        PublicPostDetailRead,
+        datetime,
+    )
+
+    class CodeEmbedPublicContentService(FakePublicContentService):
+        async def get_public_post_by_slug(self, slug: str) -> PublicPostDetailRead:
+            if slug == "embed-post":
+                return PublicPostDetailRead(
+                    id=10,
+                    title="组件文章",
+                    slug=slug,
+                    summary="摘要",
+                    cover_file_id=None,
+                    content_html=(
+                        '<div class="post-embed-slot" data-embed-key="hero"></div>'
+                    ),
+                    content_md="::embed[hero]",
+                    content_mode="markdown",
+                    embeds=[
+                        PostEmbedBlock(
+                            key="hero",
+                            title="卡片",
+                            html=(
+                                '<img src="'
+                                '/api/public/posts/embed-post/files/2/render">'
+                            ),
+                            css=(
+                                ".bg{background:url("
+                                "/api/public/posts/embed-post/files/3/render)}"
+                            ),
+                            js=(
+                                "const raw = "
+                                "'/api/public/posts/embed-post/files/2/render';"
+                            ),
+                        ),
+                    ],
+                    raw_doc=None,
+                    word_count=12,
+                    view_count=1,
+                    like_count=0,
+                    comment_count=0,
+                    seo_title=None,
+                    seo_description=None,
+                    seo_keywords=None,
+                    category_names=[],
+                    tag_names=[],
+                    published_at=datetime(2026, 12, 31, tzinfo=UTC),
+                    updated_at=datetime(2026, 12, 31, tzinfo=UTC),
+                )
+            return PublicPostDetailRead(
+                id=11,
+                title="原生文章",
+                slug=slug,
+                summary="摘要",
+                cover_file_id=None,
+                content_html="",
+                content_md="",
+                content_mode="html",
+                embeds=[],
+                raw_doc=PostRawDocument(
+                    html='<img src="/api/public/posts/raw-post/files/4/render">',
+                    css=(
+                        "main{background:url("
+                        "'/api/public/posts/raw-post/files/5/render')}"
+                    ),
+                    js="const url = '/api/public/posts/raw-post/files/4/render';",
+                ),
+                word_count=6,
+                view_count=1,
+                like_count=0,
+                comment_count=0,
+                seo_title=None,
+                seo_description=None,
+                seo_keywords=None,
+                category_names=[],
+                tag_names=[],
+                published_at=datetime(2026, 12, 31, tzinfo=UTC),
+                updated_at=datetime(2026, 12, 31, tzinfo=UTC),
+            )
+
+    client = TestClient(app)
+    manager = FakeEncryptionSessionManager()
+    logs = FakeLogService()
+    app.dependency_overrides[get_content_service] = (
+        lambda: CodeEmbedPublicContentService()
+    )
+    app.dependency_overrides[get_encryption_session_manager] = lambda: manager
+    app.dependency_overrides[get_log_service] = lambda: logs
+
+    try:
+        embed_resp = client.get(
+            "/api/public/posts/embed-post",
+            headers={
+                "X-Encryption-Session": "public-session",
+                "X-Encryption-Response-Salt": "test-response-salt",
+            },
+        )
+        embed_payload = dict(manager.payload or {})
+        raw_resp = client.get(
+            "/api/public/posts/raw-post",
+            headers={
+                "X-Encryption-Session": "public-session",
+                "X-Encryption-Response-Salt": "test-response-salt",
+            },
+        )
+        raw_payload = dict(manager.payload or {})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert embed_resp.status_code == 200
+    assert embed_payload["content_mode"] == "markdown"
+    embed = embed_payload["embeds"][0]
+    assert "/api/public/posts/embed-post/files/2/render?expires=" in embed["html"]
+    assert "token=" in embed["html"]
+    assert "/api/public/posts/embed-post/files/3/render?expires=" in embed["css"]
+    assert "token=" in embed["css"]
+    assert "expires=" not in embed["js"]
+
+    assert raw_resp.status_code == 200
+    assert raw_payload["content_mode"] == "html"
+    assert raw_payload["content_html"] == ""
+    raw_doc = raw_payload["raw_doc"]
+    assert "/api/public/posts/raw-post/files/4/render?expires=" in raw_doc["html"]
+    assert "/api/public/posts/raw-post/files/5/render?expires=" in raw_doc["css"]
+    assert "expires=" not in raw_doc["js"]

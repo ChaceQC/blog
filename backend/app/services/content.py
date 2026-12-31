@@ -2,17 +2,26 @@ from collections.abc import Sequence
 
 from app.core.auth import utc_now
 from app.models.content import Page, Post
-from app.providers.markdown import MarkdownRenderer, count_words
+from app.providers.markdown import MarkdownRenderer
 from app.services.content_commands import (
     CreatePageCommand,
     CreatePostCommand,
     UpdatePageCommand,
     UpdatePostCommand,
 )
+from app.services.content_embeds import (
+    deserialize_post_embeds,
+    deserialize_post_raw_doc,
+    prepare_post_content_update,
+    prepare_post_rendered_content,
+    serialize_post_embeds,
+    serialize_post_raw_doc,
+)
 from app.services.content_errors import (
     ContentFileNotFoundError,
     ContentNotFoundError,
     ContentSlugExistsError,
+    ContentValidationError,
 )
 from app.services.content_post_helpers import (
     build_post_file_usages,
@@ -145,17 +154,27 @@ class ContentService:
 
     async def create_post(self, command: CreatePostCommand) -> Post:
         await self._ensure_post_slug_available(command.slug)
+        content_html, word_count = prepare_post_rendered_content(
+            renderer=self.renderer,
+            content_mode=command.content_mode,
+            content_md=command.content_md,
+            embeds=command.embeds,
+            raw_doc=command.raw_doc,
+        )
         post = await self.repository.create_post(
             title=command.title,
             slug=command.slug,
             summary=command.summary,
             content_md=command.content_md,
-            content_html=self.renderer.render(command.content_md),
+            content_html=content_html,
+            content_mode=command.content_mode,
+            embeds_json=serialize_post_embeds(command.embeds),
+            raw_doc_json=serialize_post_raw_doc(command.raw_doc),
             author_id=command.author_id,
             status=command.status,
             visibility=command.visibility,
             cover_file_id=command.cover_file_id,
-            word_count=count_words(command.content_md),
+            word_count=word_count,
             seo_title=command.seo_title,
             seo_description=command.seo_description,
             seo_keywords=command.seo_keywords,
@@ -182,6 +201,14 @@ class ContentService:
 
         if is_set(command.slug):
             await self._ensure_post_slug_available(command.slug, current_id=post.id)
+
+        content_update = prepare_post_content_update(
+            post=post,
+            command=command,
+            renderer=self.renderer,
+        )
+
+        if is_set(command.slug):
             post.slug = command.slug
         if is_set(command.title):
             post.title = command.title
@@ -217,10 +244,15 @@ class ContentService:
         if is_set(command.published_at):
             post.published_at = command.published_at
 
-        if is_set(command.content_md):
-            post.content_md = command.content_md
-            post.content_html = self.renderer.render(post.content_md)
-            post.word_count = count_words(post.content_md)
+        if content_update is not None:
+            (
+                post.content_mode,
+                post.content_md,
+                post.content_html,
+                post.word_count,
+                post.embeds_json,
+                post.raw_doc_json,
+            ) = content_update
 
         if is_set(command.status) and not is_set(command.published_at):
             post.published_at = published_at_for_status(
@@ -358,6 +390,8 @@ class ContentService:
         usages = build_post_file_usages(
             content_md=post.content_md,
             cover_file_id=post.cover_file_id,
+            embeds=deserialize_post_embeds(getattr(post, "embeds_json", None)),
+            raw_doc=deserialize_post_raw_doc(getattr(post, "raw_doc_json", None)),
         )
         for file_id, _ in usages:
             if not await self.repository.file_exists(file_id):
@@ -400,6 +434,7 @@ __all__ = [
     "ContentRepositoryProtocol",
     "ContentService",
     "ContentSlugExistsError",
+    "ContentValidationError",
     "CreatePageCommand",
     "CreatePostCommand",
     "UpdatePageCommand",

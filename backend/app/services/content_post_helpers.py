@@ -3,19 +3,25 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from app.core.auth import utc_now
+from app.schemas.content_embeds import PostEmbedBlock, PostRawDocument
+from app.services.content_embeds import iter_post_code_texts
 
 
 def build_post_file_usages(
     *,
     content_md: str,
     cover_file_id: int | None,
+    embeds: Sequence[PostEmbedBlock] = (),
+    raw_doc: PostRawDocument | None = None,
 ) -> list[tuple[int, str]]:
     usages: list[tuple[int, str]] = []
     if cover_file_id is not None:
         usages.append((cover_file_id, "cover"))
 
-    for file_id in extract_post_body_file_ids(content_md):
-        usages.append((file_id, "post_body"))
+    sources = [content_md, *iter_post_code_texts(embeds=embeds, raw_doc=raw_doc)]
+    for source in sources:
+        for file_id in extract_post_body_file_ids(source):
+            usages.append((file_id, "post_body"))
 
     seen: set[tuple[int, str]] = set()
     deduped: list[tuple[int, str]] = []

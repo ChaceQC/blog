@@ -1,5 +1,6 @@
 import { useRoutes } from 'react-router-dom'
 
+import { AdminCodeComponentsPage } from './AdminCodeComponentsPage.tsx'
 import { AdminDashboardPage } from './AdminDashboardPage.tsx'
 import { AdminCommentsPage } from './AdminCommentsPage.tsx'
 import { AdminFilesPage } from './AdminFilesPage.tsx'
@@ -23,6 +24,14 @@ const adminWorkspaceRoutes = [
         element: (
           <RequireAdminPermission permissions={adminAccess.posts}>
             <AdminPostsPage />
+          </RequireAdminPermission>
+        ),
+      },
+      {
+        path: 'components',
+        element: (
+          <RequireAdminPermission permissions={adminAccess.posts}>
+            <AdminCodeComponentsPage />
           </RequireAdminPermission>
         ),
       },

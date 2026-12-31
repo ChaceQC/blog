@@ -8,3 +8,7 @@ class ContentSlugExistsError(Exception):
 
 class ContentFileNotFoundError(Exception):
     pass
+
+
+class ContentValidationError(Exception):
+    pass

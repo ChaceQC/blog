@@ -1,7 +1,10 @@
 import katex from 'katex'
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import { API_BASE_URL } from '../api/config.ts'
+import type { PostEmbedBlock } from '../features/content/embedTypes.ts'
+import { CodeEmbedFrame } from './CodeEmbedFrame.tsx'
 
 export type ProseHeading = {
   id: string
@@ -9,9 +12,16 @@ export type ProseHeading = {
   level: 2 | 3
 }
 
+type EmbedSlotMount = {
+  key: string
+  element: HTMLElement
+  slotId: string
+}
+
 type MathHtmlProps = {
   className: string
   html: string
+  embeds?: PostEmbedBlock[]
   onHeadingsReady?: (headings: ProseHeading[]) => void
   enhanceCodeBlocks?: boolean
 }
@@ -19,11 +29,21 @@ type MathHtmlProps = {
 export function MathHtml({
   className,
   html,
+  embeds,
   onHeadingsReady,
   enhanceCodeBlocks = false,
 }: MathHtmlProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const onHeadingsReadyRef = useRef(onHeadingsReady)
+  const [slotState, setSlotState] = useState<{
+    html: string
+    slots: EmbedSlotMount[]
+  }>({ html: '', slots: [] })
+
+  const embedByKey = useMemo(
+    () => new Map((embeds ?? []).map((item) => [item.key, item])),
+    [embeds],
+  )
 
   useEffect(() => {
     onHeadingsReadyRef.current = onHeadingsReady
@@ -168,18 +188,59 @@ export function MathHtml({
       })
     }
 
+    const nextSlots: EmbedSlotMount[] = []
+    container
+      .querySelectorAll<HTMLElement>('.post-embed-slot[data-embed-key]')
+      .forEach((element, index) => {
+        const key = element.dataset.embedKey?.trim() ?? ''
+        if (!key) {
+          return
+        }
+        element.replaceChildren()
+        nextSlots.push({
+          key,
+          element,
+          slotId: `${key}-${index}`,
+        })
+      })
+    setSlotState({ html, slots: nextSlots })
+
     return () => {
       cleanups.forEach((cleanup) => cleanup())
+      setSlotState({ html: '', slots: [] })
       stopLoadingEmbeddedResources(container)
       container.replaceChildren()
     }
   }, [enhanceCodeBlocks, html])
 
+  const activeSlots = slotState.html === html ? slotState.slots : []
+
   return (
-    <div
-      className={className}
-      ref={containerRef}
-    />
+    <>
+      <div
+        className={className}
+        ref={containerRef}
+      />
+      {activeSlots.map((slot) => {
+        const block = embedByKey.get(slot.key)
+        return createPortal(
+          block ? (
+            <CodeEmbedFrame
+              chrome={block.chrome}
+              payload={block}
+              title={block.title}
+              variant="embed"
+            />
+          ) : (
+            <div className="code-embed-missing" role="status">
+              未找到代码组件：{slot.key}
+            </div>
+          ),
+          slot.element,
+          slot.slotId,
+        )
+      })}
+    </>
   )
 }
 

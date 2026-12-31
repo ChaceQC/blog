@@ -35,6 +35,14 @@ class Post(TimestampMixin, SoftDeleteMixin, Base):
     summary: Mapped[str | None] = mapped_column(String(500), nullable=True)
     content_md: Mapped[str] = mapped_column(LONG_TEXT, nullable=False)
     content_html: Mapped[str] = mapped_column(LONG_TEXT, nullable=False)
+    content_mode: Mapped[str] = mapped_column(
+        String(16),
+        default="markdown",
+        server_default="markdown",
+        nullable=False,
+    )
+    embeds_json: Mapped[str | None] = mapped_column(LONG_TEXT, nullable=True)
+    raw_doc_json: Mapped[str | None] = mapped_column(LONG_TEXT, nullable=True)
     cover_file_id: Mapped[int | None] = mapped_column(
         BIGINT_UNSIGNED,
         ForeignKey("files.id", ondelete="SET NULL"),
@@ -264,3 +272,29 @@ class Page(TimestampMixin, SoftDeleteMixin, Base):
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     seo_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     seo_description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class CodeComponent(TimestampMixin, SoftDeleteMixin, Base):
+    __tablename__ = "code_components"
+    __table_args__ = (
+        Index("idx_code_components_deleted_updated", "deleted_at", "updated_at"),
+        Index("idx_code_components_category", "category"),
+    )
+
+    id: Mapped[int] = pk_column()
+    key: Mapped[str] = mapped_column(String(48), unique=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    category: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    chrome: Mapped[str] = mapped_column(
+        String(16),
+        default="card",
+        server_default="card",
+        nullable=False,
+    )
+    payload_json: Mapped[str] = mapped_column(LONG_TEXT, nullable=False)
+    author_id: Mapped[int] = mapped_column(
+        BIGINT_UNSIGNED,
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )

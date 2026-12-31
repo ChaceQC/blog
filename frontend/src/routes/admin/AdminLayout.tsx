@@ -1,4 +1,5 @@
 import {
+  Blocks,
   ExternalLink,
   FileText,
   Files,
@@ -58,6 +59,14 @@ const adminLinks: AdminNavItem[] = [
     label: '文章',
     pageTitle: '文章管理',
     icon: Newspaper,
+    permissions: adminAccess.posts,
+    group: 'content',
+  },
+  {
+    to: '/admin/components',
+    label: '组件库',
+    pageTitle: '组件库',
+    icon: Blocks,
     permissions: adminAccess.posts,
     group: 'content',
   },

@@ -10,6 +10,7 @@ from app.models.auth import (
 from app.models.base import Base
 from app.models.content import (
     Category,
+    CodeComponent,
     Page,
     Post,
     PostCategory,
@@ -31,6 +32,7 @@ __all__ = [
     "Base",
     "BlogFile",
     "Category",
+    "CodeComponent",
     "EncryptionSession",
     "FileUsage",
     "FriendLink",

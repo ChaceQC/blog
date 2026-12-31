@@ -188,6 +188,7 @@ class FakeDownloadFileService:
         post_cover_file_id: int | None,
         post_content_md: str,
         post_content_html: str,
+        post_extra_contents=(),
         upload_root,
     ) -> FileDownload:
         assert file_id == 1
@@ -195,6 +196,7 @@ class FakeDownloadFileService:
         assert post_cover_file_id == 1
         assert "files/1/render" in post_content_md
         assert upload_root
+        self.last_extra_contents = list(post_extra_contents)
         return FileDownload(
             path=self.path,
             media_type="image/png",
@@ -209,6 +211,7 @@ class FakeDownloadFileService:
         post_cover_file_id: int | None,
         post_content_md: str,
         post_content_html: str,
+        post_extra_contents=(),
         upload_root,
     ) -> FileDownload:
         assert file_id == 1
@@ -216,6 +219,7 @@ class FakeDownloadFileService:
         assert post_cover_file_id == 1
         assert "files/1/render" in post_content_md
         assert upload_root
+        self.last_extra_contents = list(post_extra_contents)
         return FileDownload(
             path=self.path,
             media_type="image/jpeg",

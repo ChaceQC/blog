@@ -2,13 +2,36 @@ from collections.abc import Container
 from urllib.parse import unquote, urlparse
 
 HTTP_URL_SCHEMES = frozenset({"http", "https"})
+HTTPS_URL_SCHEMES = frozenset({"https"})
 PUBLIC_HREF_SCHEMES = frozenset({"http", "https", "mailto"})
 PUBLIC_IMAGE_SOURCE_SCHEMES = frozenset({"http", "https"})
 PUBLIC_SITE_PATH_DENYLIST = ("/admin", "/api/admin")
+HTTPS_RESOURCE_URL_MAX_LENGTH = 512
 
 
 def validate_http_url(value: str) -> str:
     return validate_url(value, allowed_schemes=HTTP_URL_SCHEMES, allow_site_path=False)
+
+
+def validate_https_resource_url(value: str) -> str:
+    url = value.strip()
+    if not url:
+        raise ValueError("https resource url is required")
+    if len(url) > HTTPS_RESOURCE_URL_MAX_LENGTH:
+        raise ValueError("https resource url exceeds maximum length")
+    if any(ord(char) < 32 or ord(char) == 127 or char.isspace() for char in url):
+        raise ValueError("https resource url must not contain control or whitespace")
+    if not url.lower().startswith("https://"):
+        raise ValueError("https resource url must use https://")
+    validated = validate_url(
+        url,
+        allowed_schemes=HTTPS_URL_SCHEMES,
+        allow_site_path=False,
+    )
+    parsed = urlparse(validated)
+    if not parsed.hostname:
+        raise ValueError("https resource url must include hostname")
+    return validated
 
 
 def validate_public_href(value: str) -> str:

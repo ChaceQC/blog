@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -71,6 +72,7 @@ async def prepare_article_render(
     post_cover_file_id: int | None,
     post_content_md: str,
     post_content_html: str,
+    post_extra_contents: Sequence[str] = (),
     upload_root: Path,
 ) -> FileDownload:
     file = await _active_image_file(repository, file_id=file_id)
@@ -81,6 +83,7 @@ async def prepare_article_render(
         post_cover_file_id=post_cover_file_id,
         post_content_md=post_content_md,
         post_content_html=post_content_html,
+        post_extra_contents=post_extra_contents,
     )
     return _stored_download(file, upload_root=upload_root)
 
@@ -93,6 +96,7 @@ async def prepare_article_thumbnail(
     post_cover_file_id: int | None,
     post_content_md: str,
     post_content_html: str,
+    post_extra_contents: Sequence[str] = (),
     upload_root: Path,
     max_side: int = 360,
 ) -> FileDownload:
@@ -104,6 +108,7 @@ async def prepare_article_thumbnail(
         post_cover_file_id=post_cover_file_id,
         post_content_md=post_content_md,
         post_content_html=post_content_html,
+        post_extra_contents=post_extra_contents,
     )
     return _thumbnail_download(
         file,
@@ -180,6 +185,7 @@ def _ensure_article_reference(
     post_cover_file_id: int | None,
     post_content_md: str,
     post_content_html: str,
+    post_extra_contents: Sequence[str] = (),
 ) -> None:
     if not article_render_reference_exists(
         post_slug=post_slug,
@@ -187,6 +193,7 @@ def _ensure_article_reference(
         cover_file_id=post_cover_file_id,
         content_md=post_content_md,
         content_html=post_content_html,
+        extra_contents=post_extra_contents,
     ):
         raise FileAccessDeniedError("file is not referenced by post")
 

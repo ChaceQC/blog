@@ -15,6 +15,7 @@ from app.core.config import Settings, get_settings
 from app.core.database import RequestTransaction, get_session
 from app.core.storage import LocalStorageProvider
 from app.providers.telemetry import TelemetryService
+from app.repositories.code_components import CodeComponentRepository
 from app.repositories.comments import CommentRepository
 from app.repositories.content import ContentRepository
 from app.repositories.encryption import EncryptionSessionRepository
@@ -23,6 +24,7 @@ from app.repositories.links import LinkRepository
 from app.repositories.logs import LogRepository
 from app.repositories.settings import SettingRepository
 from app.services.avatar_cache import AvatarCacheService
+from app.services.code_components import CodeComponentService
 from app.services.comment_identity import CommentIdentityService
 from app.services.comments import CommentService
 from app.services.content import ContentService
@@ -94,6 +96,18 @@ def get_content_service(session: SessionDependency) -> ContentService:
 
 
 ContentServiceDependency = Annotated[ContentService, Depends(get_content_service)]
+
+
+def get_code_component_service(
+    session: SessionDependency,
+) -> CodeComponentService:
+    return CodeComponentService(repository=CodeComponentRepository(session))
+
+
+CodeComponentServiceDependency = Annotated[
+    CodeComponentService,
+    Depends(get_code_component_service),
+]
 
 
 def get_comment_service(

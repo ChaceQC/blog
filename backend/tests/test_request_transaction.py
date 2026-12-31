@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.admin import (
+    code_components,
     comments,
     content_pages,
     content_posts,
@@ -93,6 +94,9 @@ async def test_request_transaction_rolls_back_and_runs_cleanup() -> None:
 
 def test_all_audited_admin_mutations_use_request_transaction() -> None:
     handlers = (
+        code_components.create_code_component,
+        code_components.update_code_component,
+        code_components.delete_code_component,
         comments.review_admin_comment,
         comments.delete_admin_comment,
         content_pages.create_page,

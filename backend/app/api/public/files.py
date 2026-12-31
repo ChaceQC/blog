@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
 
 from app.api.dependencies import (
+    CodeComponentServiceDependency,
     ContentServiceDependency,
     EncryptionSessionManagerDependency,
     FileServiceDependency,
@@ -28,6 +29,7 @@ from app.schemas.files import (
 )
 from app.schemas.pagination import PAGE_OFFSET_MAX
 from app.services.content import ContentNotFoundError
+from app.services.content_embeds import iter_post_code_texts
 from app.services.files import (
     FileAccessDeniedError,
     InvalidFileAccessTokenError,
@@ -212,6 +214,7 @@ async def render_post_file(
     file_id: int,
     request: Request,
     content_service: PublicFileContentServiceDependency,
+    code_components: CodeComponentServiceDependency,
     file_service: FileServiceDependency,
     settings: SettingsDependency,
     logs: LogServiceDependency,
@@ -239,12 +242,24 @@ async def render_post_file(
 
     try:
         post = await content_service.get_public_post_by_slug(slug)
+        resolved_embeds = (
+            await code_components.resolve_embeds_for_markdown(
+                content_html=post.content_html,
+                local_embeds=post.embeds,
+            )
+            if post.content_mode == "markdown"
+            else post.embeds
+        )
         download = await file_service.prepare_article_render(
             file_id=file_id,
             post_slug=slug,
             post_cover_file_id=post.cover_file_id,
             post_content_md=post.content_md,
             post_content_html=post.content_html,
+            post_extra_contents=iter_post_code_texts(
+                embeds=resolved_embeds,
+                raw_doc=post.raw_doc,
+            ),
             upload_root=settings.upload_root,
         )
     except (ContentNotFoundError, ManagedFileNotFoundError) as exc:
@@ -293,6 +308,7 @@ async def thumbnail_post_file(
     file_id: int,
     request: Request,
     content_service: PublicFileContentServiceDependency,
+    code_components: CodeComponentServiceDependency,
     file_service: FileServiceDependency,
     settings: SettingsDependency,
     logs: LogServiceDependency,
@@ -320,12 +336,24 @@ async def thumbnail_post_file(
 
     try:
         post = await content_service.get_public_post_by_slug(slug)
+        resolved_embeds = (
+            await code_components.resolve_embeds_for_markdown(
+                content_html=post.content_html,
+                local_embeds=post.embeds,
+            )
+            if post.content_mode == "markdown"
+            else post.embeds
+        )
         thumbnail = await file_service.prepare_article_thumbnail(
             file_id=file_id,
             post_slug=slug,
             post_cover_file_id=post.cover_file_id,
             post_content_md=post.content_md,
             post_content_html=post.content_html,
+            post_extra_contents=iter_post_code_texts(
+                embeds=resolved_embeds,
+                raw_doc=post.raw_doc,
+            ),
             upload_root=settings.upload_root,
         )
     except (ContentNotFoundError, ManagedFileNotFoundError) as exc:

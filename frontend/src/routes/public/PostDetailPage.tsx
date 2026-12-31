@@ -23,6 +23,7 @@ import {
   publicErrorMessage,
 } from '../../api/client.ts'
 import { CinnabarSeal } from '../../components/CinnabarSeal.tsx'
+import { CodeEmbedFrame } from '../../components/CodeEmbedFrame.tsx'
 import { MathHtml, type ProseHeading } from '../../components/MathHtml.tsx'
 import { PublicArticleSkeleton } from '../../components/PublicSkeleton.tsx'
 import { handlePaperWetMove } from '../../hooks/useMotion.ts'
@@ -58,7 +59,10 @@ export function PostDetailPage() {
   const queryClient = useQueryClient()
   const [interactionState, setInteractionState] =
     useState<SlugInteractionState | null>(null)
-  const [headings, setHeadings] = useState<ProseHeading[]>([])
+  const [headingsState, setHeadingsState] = useState<{
+    slug: string
+    items: ProseHeading[]
+  }>({ slug: '', items: [] })
   const [activeHeadingId, setActiveHeadingId] = useState<string>('')
   const [isTocHidden, setIsTocHidden] = useState(false)
   const [isTocCollapsed, setIsTocCollapsed] = useState(false)
@@ -129,6 +133,20 @@ export function PostDetailPage() {
   const currentInteractionState = useMemo(
     () => (interactionState?.slug === slug ? interactionState.state : null),
     [interactionState, slug],
+  )
+  const isRawDocument = Boolean(
+    post && post.content_mode === 'html' && post.raw_doc,
+  )
+  const headings = useMemo(
+    () =>
+      !isRawDocument && headingsState.slug === slug ? headingsState.items : [],
+    [headingsState, isRawDocument, slug],
+  )
+  const handleHeadingsReady = useCallback(
+    (items: ProseHeading[]) => {
+      setHeadingsState({ slug, items })
+    },
+    [slug],
   )
   const tocSections = useMemo(() => buildTocSections(headings), [headings])
   const isPostNotFound = postError instanceof ApiError && postError.status === 404
@@ -415,12 +433,22 @@ export function PostDetailPage() {
               </button>
             ) : null}
           </header>
-          <MathHtml
-            className="post-prose"
-            enhanceCodeBlocks
-            html={post.content_html}
-            onHeadingsReady={setHeadings}
-          />
+          {post.content_mode === 'html' && post.raw_doc ? (
+            <CodeEmbedFrame
+              chrome="bare"
+              className="post-raw-document"
+              payload={post.raw_doc}
+              variant="document"
+            />
+          ) : (
+            <MathHtml
+              className="post-prose"
+              embeds={post.embeds}
+              enhanceCodeBlocks
+              html={post.content_html}
+              onHeadingsReady={handleHeadingsReady}
+            />
+          )}
           <div className="post-detail__afterword">
             <div className="post-detail__endcap">
               <div className="post-detail__endcap-copy">

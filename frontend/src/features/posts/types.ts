@@ -1,3 +1,11 @@
+import type {
+  PostContentMode,
+  PostEmbedBlock,
+  PostRawDocument,
+} from '../content/embedTypes.ts'
+
+export type { PostContentMode, PostEmbedBlock, PostRawDocument }
+
 export type PublicPostItem = {
   id: number
   title: string
@@ -20,6 +28,9 @@ export type PublicPostItem = {
 
 export type PublicPostDetail = PublicPostItem & {
   content_html: string
+  content_mode: PostContentMode
+  embeds: PostEmbedBlock[]
+  raw_doc: PostRawDocument | null
 }
 
 export type VisitorFingerprintLegacyRef = {
